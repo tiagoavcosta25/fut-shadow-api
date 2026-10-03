@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: fut-shadow-api
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/fut_shadow
+    username: fut_shadow
+    password: fut_shadow_dev
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+  liquibase:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

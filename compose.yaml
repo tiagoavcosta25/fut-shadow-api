@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: fut-shadow-postgres
+    environment:
+      POSTGRES_DB: fut_shadow
+      POSTGRES_USER: fut_shadow
+      POSTGRES_PASSWORD: fut_shadow_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - fut-shadow-postgres-data:/var/lib/postgresql/data
+
+volumes:
+  fut-shadow-postgres-data:
