@@ -1,0 +1,73 @@
+// Use DBML to define your database structure
+// Docs: https://dbml.dbdiagram.io/docs
+
+Table users {
+  uid UUID [primary key]
+  email varchar [not null, unique]
+  password_hash varchar [not null]
+}
+
+Table user_metadata {
+  user_uid UUID [primary key]
+  created_at timestamptz [not null]
+  last_login_at timestamptz
+}
+
+Table licenses {
+  uid UUID [primary key]
+  license_template_uid UUID [not null]
+  created_at timestamptz [not null]
+  revoked_at timestamptz
+  user_uid UUID [not null]
+
+  checks {
+    `revoked_at is NULL OR revoked_at >= created_at` [name: 'chk_license_revoked']
+  }
+}
+
+Table license_types {
+  uid UUID [primary key]
+  code varchar [unique, not null]
+  claim_policy claim_policy  [not null]
+  created_at timestamptz [not null]
+}
+
+Table license_templates {
+  uid UUID [primary key]
+  code varchar [unique, not null]
+  license_type_uid UUID [not null]
+  valid_from timestamptz [not null]
+  expires_at timestamptz [not null]
+  created_at timestamptz [not null]
+
+  checks {
+    `expires_at > valid_from` [name: 'chk_license_template_valid_window']
+  }
+}
+
+Table user_license_claims {
+  user_uid UUID [not null]
+  license_type_uid UUID [not null]
+  claimed_at timestamptz [not null]
+
+  indexes {
+    (user_uid, license_type_uid) [pk]
+  }
+}
+
+enum claim_policy  {
+  SINGLE_USE
+  REUSABLE
+}
+
+Ref user_user_metadata: users.uid - user_metadata.user_uid [delete: cascade]
+
+Ref license_user: licenses.user_uid > users.uid [delete: restrict]
+
+Ref license_license_template: licenses.license_template_uid > license_templates.uid  [delete: restrict]
+
+Ref license_template_type: license_templates.license_type_uid > license_types.uid  [delete: restrict]
+
+Ref claim_user: user_license_claims.user_uid > users.uid  [delete: restrict]
+
+Ref claim_license_type: user_license_claims.license_type_uid > license_types.uid  [delete: restrict]
