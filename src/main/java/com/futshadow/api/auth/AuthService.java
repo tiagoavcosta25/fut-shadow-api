@@ -1,11 +1,15 @@
 package com.futshadow.api.auth;
 
+import com.futshadow.api.auth.dto.LoginRequest;
 import com.futshadow.api.auth.dto.RegisterRequest;
 import com.futshadow.api.auth.exception.EmailAlreadyExistsException;
+import com.futshadow.api.auth.exception.InvalidCredentialsException;
 import com.futshadow.api.user.User;
 import com.futshadow.api.user.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+
+import java.util.Locale;
 
 @Service
 public class AuthService {
@@ -19,7 +23,7 @@ public class AuthService {
     }
 
     public User register(final RegisterRequest request) {
-        final String email = request.email().trim().toLowerCase();
+        final String email = normalizeEmail(request.email());
 
         if (userRepository.existsByEmail(email)) {
             throw new EmailAlreadyExistsException();
@@ -29,5 +33,22 @@ public class AuthService {
         final User user = new User(email, passwordHash);
 
         return userRepository.save(user);
+    }
+
+    public User login(final LoginRequest request) {
+        final String email = normalizeEmail(request.email());
+
+        final User user = userRepository.findByEmail(email)
+                .orElseThrow(InvalidCredentialsException::new);
+
+        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            throw new InvalidCredentialsException();
+        }
+
+        return user;
+    }
+
+    private String normalizeEmail(final String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 }

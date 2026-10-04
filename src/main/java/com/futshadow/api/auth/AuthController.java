@@ -1,5 +1,7 @@
 package com.futshadow.api.auth;
 
+import com.futshadow.api.auth.dto.LoginRequest;
+import com.futshadow.api.auth.dto.LoginResponse;
 import com.futshadow.api.auth.dto.RegisterRequest;
 import com.futshadow.api.auth.dto.RegisterResponse;
 import com.futshadow.api.common.web.ApiController;
@@ -32,5 +34,16 @@ public class AuthController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(response);
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<LoginResponse> login(
+            @Valid @RequestBody final LoginRequest request
+    ) {
+        final User user = authService.login(request);
+
+        final LoginResponse response = new LoginResponse(user.getUid(), user.getEmail());
+
+        return ResponseEntity.ok(response);
     }
 }
