@@ -415,16 +415,35 @@ At the end of this phase, `dev-connected` should be able to authenticate against
 
 ## Phase 4 — licensing
 
-Implement:
+Implement the current licence model:
 
 ```text
+license_types
+→ code
+→ claim_policy SINGLE_USE | REUSABLE
+
+license_templates
+→ dated concrete templates
+→ valid_from / expires_at
+
 licenses
-licence status
-expiry
-plan
-max devices field
-/api/license or equivalent internal validation
+→ user assignment
+→ revoked_at
+
+user_license_claims
+→ composite PK (user_uid, license_type_uid)
+→ used only for SINGLE_USE types
 ```
+
+Effective activity is derived from:
+
+```text
+template validity window
++
+revoked_at
+```
+
+Do not persist `ACTIVE`/`EXPIRED` merely as duplicated state.
 
 Licences can initially be created manually.
 
@@ -793,19 +812,33 @@ Advanced per-user mutation and billing may still come afterward if necessary.
 
 # 12. Immediate next actions
 
-Start here:
+The backend foundation is now the active workstream. Continue from the current checkpoint:
 
 ```text
-1. Create/finalize the contracts folder/document.
-2. Define the runtime EA operation interface.
-3. Define Auth + Bootstrap DTOs.
-4. Formalize build modes in the extension.
-5. Keep dev-local behavior unchanged.
-6. Create Spring Boot + PostgreSQL + Liquibase skeleton.
-7. Implement users/auth/session flow.
+1. Run 001-initial-schema.yaml against a clean PostgreSQL database.
+2. Keep Hibernate on ddl-auto=validate and confirm the app boots cleanly.
+3. Finalize User JPA entity + UserRepository.
+4. Finalize RegisterRequest validation.
+5. Add minimal SecurityConfig:
+   - BCrypt PasswordEncoder bean
+   - STATELESS session policy
+   - CSRF disabled for bearer-token API
+   - /auth/** + /actuator/health public
+6. Implement AuthService.register:
+   - normalize email
+   - reject duplicate email
+   - hash password
+   - save User
+7. Add POST /auth/register.
+8. Add register tests.
+9. Implement login.
+10. Add JWT access tokens.
+11. Add sessions + opaque rotating refresh tokens.
 ```
 
-After that, follow the phases above rather than adding more architectural layers.
+Do not add CORS rules pre-emptively. When extension integration starts, prefer API requests from the extension background/service worker and configure only the permissions/CORS actually required.
+
+After that, continue with licensing and `/api/bootstrap` rather than adding more architectural layers.
 
 ---
 
