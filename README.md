@@ -14,6 +14,8 @@ The API is responsible for authentication, sessions, licensing, bootstrap/config
 - Liquibase
 - Docker / Docker Compose
 - Maven
+- JUnit / Mockito
+- Testcontainers
 
 ## Architecture
 
@@ -42,7 +44,7 @@ spring.liquibase.enabled=true
 
 ## Local setup
 
-Start PostgreSQL:
+Start PostgreSQL for local application development:
 
 ```bash
 docker compose up -d
@@ -66,18 +68,6 @@ Windows:
 mvnw.cmd spring-boot:run
 ```
 
-Run tests:
-
-```bash
-./mvnw test
-```
-
-Build the project:
-
-```bash
-./mvnw clean install
-```
-
 Stop PostgreSQL:
 
 ```bash
@@ -91,6 +81,92 @@ docker compose down -v
 ```
 
 > `down -v` deletes the local PostgreSQL data. Use it only when you intentionally want a clean database.
+
+## Tests
+
+Tests are organized by level:
+
+```text
+src/test/java/com/futshadow/api/
+├── unit/
+├── component/
+└── integration/
+```
+
+JUnit tags are used for explicit grouping:
+
+```text
+@Tag("unit")
+@Tag("component")
+@Tag("integration")
+```
+
+Run the normal test suite (`*Test` classes; currently unit + component):
+
+```bash
+./mvnw test
+```
+
+Windows:
+
+```powershell
+mvnw.cmd test
+```
+
+Run only unit tests:
+
+```bash
+./mvnw test -Dgroups=unit
+```
+
+Run only component tests:
+
+```bash
+./mvnw test -Dgroups=component
+```
+
+Run integration tests explicitly (`*IT` classes):
+
+```bash
+./mvnw test -Dtest=*IT -Dgroups=integration
+```
+
+Windows:
+
+```powershell
+mvnw.cmd test -Dtest=*IT -Dgroups=integration
+```
+
+Test requirements:
+
+```text
+Unit tests
+→ no PostgreSQL
+→ no Docker
+
+Component tests
+→ no PostgreSQL
+→ no Docker
+
+Integration tests
+→ PostgreSQL provided by Testcontainers
+→ Docker must be running
+→ local PostgreSQL does NOT need to be running
+```
+
+Integration tests use a real temporary PostgreSQL container with Liquibase + Hibernate validation.
+
+See `TESTING.md` for the testing conventions and examples.
+
+## Build
+
+Build the project:
+
+```bash
+./mvnw clean install
+```
+
+> At the moment, `*IT` integration tests are executed explicitly as shown above. If Maven Failsafe is introduced later, the convention can become `mvn test` for unit/component and `mvn verify` for integration.
 
 ## Health check
 
@@ -131,9 +207,11 @@ Applied migrations should be treated as immutable history. Future schema changes
 ## Current development order
 
 ```text
-Foundation
-→ Users
-→ Register / Login
+Foundation ✅
+→ Users ✅
+→ Register ✅
+→ Register tests ✅
+→ Login
 → JWT
 → Sessions + Refresh Tokens
 → Licensing
@@ -144,16 +222,20 @@ Foundation
 → Billing
 ```
 
-## First target
+## Current checkpoint
 
-The first backend milestone is:
+The current backend slice covers:
 
 ```text
-Spring Boot starts
-+ PostgreSQL connects
-+ Liquibase migrations run
-+ Hibernate validates the schema
-+ /actuator/health returns UP
+Spring Boot + PostgreSQL + Liquibase
+User entity + repository
+POST /auth/register
+request validation
+BCrypt password hashing
+global API exception handling
+unit tests
+component tests
+integration test with Testcontainers
 ```
 
-After that, implementation moves to the `User` domain and authentication flow.
+The next implementation step is `POST /auth/login`.
