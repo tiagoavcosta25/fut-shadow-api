@@ -1,8 +1,12 @@
 package com.futshadow.api.auth.exception;
 
-public class InvalidCredentialsException extends RuntimeException {
+import com.futshadow.api.common.exception.CodedException;
+
+public class InvalidCredentialsException extends CodedException {
+
+    private final static String CODE = "AUTH_INVALID_CREDENTIALS";
 
     public InvalidCredentialsException() {
-        super("Invalid credentials");
+        super(CODE, "Invalid credentials");
     }
 }
