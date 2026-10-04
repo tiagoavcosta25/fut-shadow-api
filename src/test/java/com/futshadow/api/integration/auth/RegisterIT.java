@@ -16,8 +16,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -46,7 +44,7 @@ public class RegisterIT {
     private PasswordEncoder passwordEncoder;
 
     @BeforeEach
-    void cleanDatabase() {
+    void setup() {
         userRepository.deleteAll();
     }
 
