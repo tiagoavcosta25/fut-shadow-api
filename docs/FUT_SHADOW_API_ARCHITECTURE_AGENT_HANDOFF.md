@@ -663,45 +663,6 @@ remain a likely future requirement, but are intentionally not in the current ini
 
 ---
 
-## licenses
-
-```text
-licenses
---------
-id UUID PK
-user_id FK
-plan
-status
-starts_at
-expires_at
-max_devices
-source
-created_at
-updated_at
-```
-
-Possible statuses:
-
-```text
-ACTIVE
-EXPIRED
-REVOKED
-SUSPENDED
-```
-
-`source` may later identify:
-
-```text
-MANUAL
-STRIPE
-PROMO
-ADMIN
-```
-
-This is important so the licence domain does not become tightly coupled to Stripe.
-
----
-
 ## sessions
 
 ```text
@@ -1368,45 +1329,57 @@ docker compose up postgres
 ./mvnw spring-boot:run
 ```
 
-Optional later:
+Integration tests use:
 
 ```text
 Testcontainers
+→ temporary PostgreSQL container
+→ Liquibase migrations
+→ Hibernate schema validation
 ```
 
-for integration tests.
+Docker must be available for integration tests, but the developer's normal local PostgreSQL container does not need to be running.
 
 ---
 
 # 28.1 Current backend implementation checkpoint
 
-Current practical implementation direction:
+Current practical state:
 
 ```text
 Foundation
 ✓ Spring Boot application boots
-✓ PostgreSQL local connection
+✓ PostgreSQL local development setup
 ✓ Docker Compose
 ✓ Liquibase enabled
-✓ initial schema designed
-✓ Hibernate configured to validate schema
+✓ initial schema designed/applied
+✓ Hibernate configured with ddl-auto=validate
 
 Users/auth
-→ User JPA entity
-→ UserRepository extends JpaRepository<User, UUID>
-→ RegisterRequest validation DTO
-→ AuthService register flow
-→ BCrypt PasswordEncoder bean
-→ minimal SecurityConfig
-→ POST /auth/register
-→ login
-→ JWT
-→ sessions + opaque rotating refresh tokens
+✓ User JPA entity
+✓ UserRepository extends JpaRepository<User, UUID>
+✓ RegisterRequest validation DTO
+✓ RegisterResponse DTO
+✓ AuthService register flow
+✓ email normalization
+✓ duplicate-email domain exception
+✓ BCrypt PasswordEncoder bean
+✓ minimal SecurityConfig
+✓ POST /auth/register
+✓ global API exception handling
+
+Testing
+✓ unit test layer
+✓ component test layer
+✓ integration test layer
+✓ JUnit tags: unit / component / integration
+✓ MockMvc component tests
+✓ Testcontainers PostgreSQL integration test
 ```
 
 Package-by-domain remains the rule. `user`, `auth`, `security`, `license`, etc. are logical modules implemented as Java packages inside the same Maven/Spring Boot application, not separate Maven modules.
 
-Current minimal package shape:
+Current application package shape:
 
 ```text
 com.futshadow.api
@@ -1416,57 +1389,237 @@ com.futshadow.api
 ├── auth/
 │   ├── AuthController.java
 │   ├── AuthService.java
-│   └── dto/
-│       └── RegisterRequest.java
-└── security/
-    └── SecurityConfig.java
+│   ├── dto/
+│   │   ├── RegisterRequest.java
+│   │   └── RegisterResponse.java
+│   └── exception/
+│       └── EmailAlreadyExistsException.java
+├── security/
+│   └── SecurityConfig.java
+└── common/
+    └── ApiExceptionHandler.java
 ```
 
-Avoid adding nested `controller/`, `service/`, `repository/` packages until the domain actually becomes large enough to benefit from them.
+Current test package shape:
+
+```text
+src/test/java/com/futshadow/api/
+├── unit/
+│   └── auth/
+├── component/
+│   └── auth/
+└── integration/
+    └── auth/
+        └── RegisterIT.java
+```
+
+Avoid adding nested `controller/`, `service/`, `repository/` packages inside each production domain until the domain actually becomes large enough to benefit from them.
+
+Immediate next implementation step:
+
+```text
+POST /auth/login
+→ login unit tests
+→ login component tests
+→ LoginIT
+→ JWT
+```
 
 ---
 
+
 # 29. Testing strategy
 
-Important backend tests:
+Keep the three main automated test levels explicitly separated.
 
 ## Unit tests
+
+Location:
+
+```text
+src/test/java/com/futshadow/api/unit/
+```
+
+Convention:
+
+```java
+@Tag("unit")
+```
+
+Purpose:
+
+```text
+one class / rule in isolation
+dependencies mocked
+no Spring application context
+no PostgreSQL
+no Docker
+```
+
+Primary targets:
 
 ```text
 AuthService
 LicenseService
-SubscriptionService
-BridgeService
-token rotation
+SessionService
+RefreshTokenService
+JwtService
+claim policy
 version policy
+```
+
+## Component tests
+
+Location:
+
+```text
+src/test/java/com/futshadow/api/component/
+```
+
+Convention:
+
+```java
+@Tag("component")
+@WebMvcTest(...)
+```
+
+Use:
+
+```text
+MockMvc
+real Spring MVC routing
+real JSON binding
+real Bean Validation
+real controller
+real ApiExceptionHandler
+real relevant SecurityFilterChain
+mocked service dependency
+```
+
+Component tests must not require PostgreSQL.
+
+Typical auth assertions:
+
+```text
+valid register → 201
+short password → 400
+invalid email → 400
+duplicate email → 409
+/auth/** remains publicly accessible
 ```
 
 ## Integration tests
 
-Use real PostgreSQL/Testcontainers for:
+Location:
 
 ```text
-repositories
-Liquibase migrations
-auth flows
+src/test/java/com/futshadow/api/integration/
+```
+
+Naming:
+
+```text
+*IT.java
+```
+
+Convention:
+
+```java
+@Tag("integration")
+@Testcontainers
+@SpringBootTest
+@AutoConfigureMockMvc
+```
+
+PostgreSQL is provided by Testcontainers:
+
+```java
+@Container
+@ServiceConnection
+static final PostgreSQLContainer postgres =
+        new PostgreSQLContainer("postgres:17");
+```
+
+Integration tests exercise real application layers:
+
+```text
+MockMvc
+→ Spring Security
+→ Controller
+→ Service
+→ PasswordEncoder / domain dependencies
+→ Repository
+→ Hibernate
+→ Liquibase
+→ PostgreSQL
+```
+
+They require Docker, but must not depend on the developer's local PostgreSQL instance.
+
+Priority integration flows:
+
+```text
+register
+login
+JWT authentication
 refresh-token rotation
-licence checks
+logout/revocation
+licence claiming
+bootstrap
+Liquibase migrations
+JPA repositories
 webhook idempotency
+```
+
+## Test execution
+
+Current convention:
+
+```text
+./mvnw test
+→ normal *Test suite (unit + component)
+
+./mvnw test -Dgroups=unit
+→ unit only
+
+./mvnw test -Dgroups=component
+→ component only
+
+./mvnw test -Dtest=*IT -Dgroups=integration
+→ integration tests
+```
+
+Use `mvnw.cmd` on Windows.
+
+Maven Failsafe may be introduced later so that:
+
+```text
+mvn test
+→ unit + component
+
+mvn verify
+→ unit + component + integration
 ```
 
 ## Security tests
 
-Verify:
+Security behavior should be tested at component or integration level rather than as a disconnected category.
+
+Verify progressively:
 
 ```text
+public auth routes remain public
 protected routes require JWT
-expired/revoked sessions fail
-wrong role fails
+invalid/expired JWT fails
+revoked sessions fail
+refresh-token reuse fails
+wrong role/permission fails when roles are introduced
 webhook signature failure is rejected
-device limit policy works
+device limit/revocation policy works
 ```
 
 ---
+
 
 # 30. Initial implementation phases
 

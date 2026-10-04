@@ -75,13 +75,19 @@ Testa várias camadas reais da aplicação a trabalhar em conjunto.
 - encontra problemas que unit/component tests não conseguem encontrar.
 
 **Ferramentas / dependências:**
-- JUnit 5
+- JUnit Jupiter
 - `@SpringBootTest`
+- `@AutoConfigureMockMvc`
 - MockMvc ou cliente HTTP de teste
 - Testcontainers
+- `@Testcontainers`
+- `@Container`
+- `@ServiceConnection`
 - PostgreSQL real em container
 - Liquibase
 - `spring-boot-starter-test`
+- `spring-boot-testcontainers`
+- `testcontainers-junit-jupiter`
 - `testcontainers-postgresql`
 
 Exemplo típico:
@@ -434,7 +440,7 @@ token expirado
 
 ---
 
-## 4. Estrutura sugerida
+## 4. Estrutura e convenções atuais
 
 Para manter os níveis de teste claramente separados:
 
@@ -456,26 +462,157 @@ src/test/java/com/futshadow/api/
     └── bootstrap/
 ```
 
-Exemplo inicial:
+Exemplo atual:
 
 ```text
 unit/auth/AuthServiceTest.java
+unit/auth/AuthControllerTest.java
 
 component/auth/AuthControllerTest.java
 
-integration/auth/RegisterIntegrationTest.java
+integration/auth/RegisterIT.java
 ```
 
-Para já todos podem continuar dentro de `src/test/java`.
+Todos continuam dentro de `src/test/java`.
 
-Mais tarde, se fizer sentido separar a execução:
+As classes usam tags JUnit para permitir execução por grupo:
+
+```java
+@Tag("unit")
+@Tag("component")
+@Tag("integration")
+```
+
+Convenção de nomes:
+
+```text
+*Test.java
+→ unit/component
+→ executados normalmente pelo Maven Surefire
+
+*IT.java
+→ integration
+→ executados explicitamente enquanto o Failsafe não estiver configurado
+```
+
+### Execução
+
+Suite normal:
+
+```bash
+./mvnw test
+```
+
+Apenas unit tests:
+
+```bash
+./mvnw test -Dgroups=unit
+```
+
+Apenas component tests:
+
+```bash
+./mvnw test -Dgroups=component
+```
+
+Integration tests:
+
+```bash
+./mvnw test -Dtest=*IT -Dgroups=integration
+```
+
+Em Windows usa `mvnw.cmd` em vez de `./mvnw`.
+
+Requisitos:
+
+```text
+unit
+→ sem PostgreSQL
+→ sem Docker
+
+component
+→ sem PostgreSQL
+→ sem Docker
+
+integration
+→ Docker obrigatório
+→ PostgreSQL é criado pelo Testcontainers
+→ PostgreSQL local não precisa de estar ligado
+```
+
+Mais tarde pode ser introduzido Maven Failsafe para tornar a convenção:
 
 ```text
 mvn test
 → unit + component
 
 mvn verify
-→ integration
+→ unit + component + integration
 ```
 
-pode ser configurado com Maven Surefire + Failsafe.
+---
+
+## 5. Padrão atual de Integration Test
+
+O primeiro integration test do projeto é o fluxo de register.
+
+Estrutura:
+
+```text
+@Tag("integration")
+@Testcontainers
+@SpringBootTest
+@AutoConfigureMockMvc
+RegisterIT
+```
+
+PostgreSQL:
+
+```java
+@Container
+@ServiceConnection
+static final PostgreSQLContainer postgres =
+        new PostgreSQLContainer("postgres:17");
+```
+
+Fluxo exercitado:
+
+```text
+MockMvc
+→ Spring Security
+→ JSON / validation
+→ AuthController
+→ AuthService
+→ PasswordEncoder
+→ UserRepository
+→ Hibernate
+→ PostgreSQL Testcontainer
+```
+
+O teste deve validar não apenas o `201 Created`, mas também o estado persistido:
+
+```text
+user existe na DB
+email correto/normalizado
+password raw não foi guardada
+PasswordEncoder.matches(raw, hash) == true
+UUID foi gerado
+```
+
+Isto também verifica implicitamente que:
+
+```text
+Liquibase consegue criar o schema
+Hibernate consegue validá-lo
+a aplicação arranca contra PostgreSQL real
+```
+
+---
+
+## 6. Mockito e Java agent
+
+Os testes usam Mockito. Para evitar self-attach dinâmico do Mockito/Byte Buddy em Java moderno, o build carrega `mockito-core` explicitamente como `-javaagent` através do Maven Surefire.
+
+`-Xshare:off` pode ser usado na JVM de testes para evitar o warning de Class Data Sharing causado pelo agent.
+
+Esta configuração é apenas de test runtime; não altera a JVM usada pela aplicação em produção.

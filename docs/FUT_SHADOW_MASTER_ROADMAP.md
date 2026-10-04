@@ -812,33 +812,56 @@ Advanced per-user mutation and billing may still come afterward if necessary.
 
 # 12. Immediate next actions
 
-The backend foundation is now the active workstream. Continue from the current checkpoint:
+Current backend checkpoint:
 
 ```text
-1. Run 001-initial-schema.yaml against a clean PostgreSQL database.
-2. Keep Hibernate on ddl-auto=validate and confirm the app boots cleanly.
-3. Finalize User JPA entity + UserRepository.
-4. Finalize RegisterRequest validation.
-5. Add minimal SecurityConfig:
-   - BCrypt PasswordEncoder bean
-   - STATELESS session policy
-   - CSRF disabled for bearer-token API
-   - /auth/** + /actuator/health public
-6. Implement AuthService.register:
-   - normalize email
-   - reject duplicate email
-   - hash password
-   - save User
-7. Add POST /auth/register.
-8. Add register tests.
-9. Implement login.
-10. Add JWT access tokens.
-11. Add sessions + opaque rotating refresh tokens.
+Foundation ✅
+User entity + repository ✅
+Register request/response DTOs ✅
+POST /auth/register ✅
+BCrypt password hashing ✅
+minimal Spring Security ✅
+global validation/error handling ✅
+unit tests for register ✅
+component tests for register ✅
+RegisterIT with Testcontainers/PostgreSQL ✅
 ```
+
+Continue from here:
+
+```text
+1. Implement POST /auth/login.
+2. Add unit tests for AuthService login rules.
+3. Add component tests for login HTTP/validation/error responses.
+4. Add LoginIT using the existing Testcontainers pattern.
+5. Implement JWT access tokens.
+6. Protect authenticated routes with JWT validation.
+7. Add sessions.
+8. Add opaque refresh tokens.
+9. Add refresh-token rotation.
+10. Add logout/session revocation.
+```
+
+Testing convention now in use:
+
+```text
+unit/
+→ isolated classes + Mockito
+
+component/
+→ Spring MVC slice + MockMvc + mocked service dependencies
+
+integration/
+→ @SpringBootTest + MockMvc + Testcontainers PostgreSQL
+```
+
+Unit and component tests must not depend on a running PostgreSQL instance.
+
+Integration tests must use Testcontainers; Docker must be available, but the developer's local PostgreSQL container does not need to be running.
 
 Do not add CORS rules pre-emptively. When extension integration starts, prefer API requests from the extension background/service worker and configure only the permissions/CORS actually required.
 
-After that, continue with licensing and `/api/bootstrap` rather than adding more architectural layers.
+After auth/session flow is stable, continue with licensing and `/api/bootstrap` rather than adding more architectural layers.
 
 ---
 
