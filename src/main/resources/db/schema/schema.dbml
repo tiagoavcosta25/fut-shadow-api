@@ -60,7 +60,47 @@ enum claim_policy  {
   REUSABLE
 }
 
-Ref user_user_metadata: users.uid - user_metadata.user_uid [delete: cascade]
+Table ea_personas {
+  uid UUID [primary key]
+  user_uid UUID [not null]
+  ea_persona_id bigint [not null, unique]
+  persona_name varchar(50)
+  created_at timestamptz [not null]
+}
+
+Table sessions {
+  uid UUID [primary key]
+  user_uid UUID [not null]
+  user_agent varchar(512)
+  ip_address varchar(45)
+  created_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  revoked_at timestamptz
+
+  checks {
+    `expires_at > created_at` [name: 'chk_session_valid_window']
+    `revoked_at is NULL OR revoked_at >= created_at` [name: 'chk_session_revoked']
+  }
+}
+
+Table refresh_tokens {
+  uid UUID [primary key]
+  session_uid UUID [not null]
+  token_hash varchar [not null, unique]
+  created_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  used_at timestamptz
+  revoked_at timestamptz
+  replaced_by_uid UUID
+
+  checks {
+    `expires_at > created_at` [name: 'chk_refresh_token_valid_window']
+    `used_at is NULL OR used_at >= created_at` [name: 'chk_refresh_token_used']
+    `revoked_at is NULL OR revoked_at >= created_at` [name: 'chk_refresh_token_revoked']
+  }
+}
+
+Ref user_user_metadata: user_metadata.user_uid - users.uid [delete: cascade]
 
 Ref license_user: licenses.user_uid > users.uid [delete: restrict]
 
@@ -71,3 +111,11 @@ Ref license_template_type: license_templates.license_type_uid > license_types.ui
 Ref claim_user: user_license_claims.user_uid > users.uid  [delete: restrict]
 
 Ref claim_license_type: user_license_claims.license_type_uid > license_types.uid  [delete: restrict]
+
+Ref ea_persona_user: ea_personas.user_uid > users.uid [delete: cascade]
+
+Ref sessions_user: sessions.user_uid > users.uid [delete: cascade]
+
+Ref refresh_token_session: refresh_tokens.session_uid > sessions.uid [delete: cascade]
+
+Ref refresh_token_replacement: refresh_tokens.replaced_by_uid >? refresh_tokens.uid
