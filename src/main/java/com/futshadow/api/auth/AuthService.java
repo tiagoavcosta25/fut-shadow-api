@@ -1,16 +1,22 @@
 package com.futshadow.api.auth;
 
-import com.futshadow.api.auth.dto.LoginRequest;
-import com.futshadow.api.auth.dto.LoginResponse;
-import com.futshadow.api.auth.dto.RegisterRequest;
+import com.futshadow.api.auth.dto.*;
 import com.futshadow.api.auth.exception.EmailAlreadyExistsException;
 import com.futshadow.api.auth.exception.InvalidCredentialsException;
 import com.futshadow.api.security.jwt.JwtService;
+import com.futshadow.api.session.RefreshToken;
+import com.futshadow.api.session.RefreshTokenService;
+import com.futshadow.api.session.Session;
+import com.futshadow.api.session.SessionService;
+import com.futshadow.api.session.dto.CreatedRefreshToken;
+import com.futshadow.api.session.exception.InvalidRefreshTokenException;
 import com.futshadow.api.user.User;
 import com.futshadow.api.user.UserRepository;
+import jakarta.transaction.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.Locale;
 
 @Service
@@ -19,15 +25,21 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final SessionService sessionService;
+    private final RefreshTokenService refreshTokenService;
 
     public AuthService(
             final UserRepository userRepository,
             final PasswordEncoder passwordEncoder,
-            final JwtService jwtService
+            final JwtService jwtService,
+            final SessionService sessionService,
+            final RefreshTokenService refreshTokenService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.sessionService = sessionService;
+        this.refreshTokenService = refreshTokenService;
     }
 
     public User register(final RegisterRequest request) {
@@ -43,7 +55,12 @@ public class AuthService {
         return userRepository.save(user);
     }
 
-    public LoginResponse login(final LoginRequest request) {
+    @Transactional
+    public LoginResponse login(
+            final LoginRequest request,
+            final String userAgent,
+            final String ipAddress
+    ) {
         final String email = normalizeEmail(request.email());
 
         final User user = userRepository.findByEmail(email)
@@ -53,12 +70,52 @@ public class AuthService {
             throw new InvalidCredentialsException();
         }
 
+        final Session session = sessionService.createSession(user.getUid(), userAgent, ipAddress);
+        final String refreshToken = refreshTokenService.createRefreshToken(session).rawToken();
         final String accessToken = jwtService.generateAccessToken(user);
 
-        return new LoginResponse(user.getUid(), user.getEmail(), accessToken);
+        return new LoginResponse(user.getUid(), user.getEmail(), accessToken, refreshToken);
+    }
+
+    @Transactional
+    public RefreshTokenResponse refreshToken(final RefreshTokenRequest request) {
+        final RefreshToken oldRefreshToken = refreshTokenService.findRefreshToken(request.refreshToken());
+        final Session session = oldRefreshToken.getSession();
+
+        if (!isRefreshTokenValid(session, oldRefreshToken)) {
+            throw new InvalidRefreshTokenException();
+        }
+
+        final User user = userRepository
+                .findById(session.getUserUid())
+                .orElseThrow(InvalidRefreshTokenException::new);
+
+        oldRefreshToken.markAsUsed();
+
+        final CreatedRefreshToken createdRefreshToken = refreshTokenService.createRefreshToken(session);
+        final RefreshToken refreshToken = createdRefreshToken.refreshToken();
+        final String rawRefreshToken = createdRefreshToken.rawToken();
+        final String accessToken = jwtService.generateAccessToken(user);
+
+        oldRefreshToken.markAsReplaced(refreshToken.getUid());
+
+        return new RefreshTokenResponse(user.getUid(), accessToken, rawRefreshToken);
     }
 
     private String normalizeEmail(final String email) {
         return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean isRefreshTokenValid(
+            final Session session,
+            final RefreshToken refreshToken
+    ) {
+        final Instant now = Instant.now();
+
+        return session.getExpiresAt().isAfter(now)
+                && session.getRevokedAt() == null
+                && refreshToken.getExpiresAt().isAfter(now)
+                && refreshToken.getRevokedAt() == null
+                && refreshToken.getUsedAt() == null;
     }
 }

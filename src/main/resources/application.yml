@@ -18,7 +18,14 @@ security:
   jwt:
     issuer: https://api.futshadow.com
     secret: ${JWT_SECRET}
-    access-token-expiration: 15m
+    access-token-expiration: 15s
+
+  session:
+    expiration: 30d
+
+  refresh-token:
+    expiration: 30d
+
 
 management:
   endpoints:

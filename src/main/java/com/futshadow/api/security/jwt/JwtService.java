@@ -19,7 +19,7 @@ public class JwtService {
         this.jwtProperties = jwtProperties;
     }
 
-    public String generateAccessToken(User user) {
+    public String generateAccessToken(final User user) {
         final Instant now = Instant.now();
 
         final JwtClaimsSet claims = JwtClaimsSet.builder()

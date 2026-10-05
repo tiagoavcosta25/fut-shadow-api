@@ -45,7 +45,7 @@ public class User {
     @Override
     public String toString() {
         return "User{" +
-                "uid=" + uid +
+                "userUid=" + uid +
                 ", email='" + email + '\'' +
                 '}';
     }

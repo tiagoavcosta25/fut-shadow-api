@@ -1,11 +1,9 @@
 package com.futshadow.api.auth;
 
-import com.futshadow.api.auth.dto.LoginRequest;
-import com.futshadow.api.auth.dto.LoginResponse;
-import com.futshadow.api.auth.dto.RegisterRequest;
-import com.futshadow.api.auth.dto.RegisterResponse;
+import com.futshadow.api.auth.dto.*;
 import com.futshadow.api.common.web.ApiController;
 import com.futshadow.api.user.User;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -38,9 +36,22 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
-            @Valid @RequestBody final LoginRequest request
+            @Valid @RequestBody final LoginRequest request,
+            final HttpServletRequest httpRequest
     ) {
-        final LoginResponse response = authService.login(request);
+        final String userAgent = httpRequest.getHeader("User-Agent");
+        final String ipAddress = httpRequest.getRemoteAddr();
+
+        final LoginResponse response = authService.login(request, userAgent, ipAddress);
+
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<RefreshTokenResponse> refreshToken(
+            @Valid @RequestBody final RefreshTokenRequest request
+    ) {
+        final RefreshTokenResponse response = authService.refreshToken(request);
 
         return ResponseEntity.ok(response);
     }
