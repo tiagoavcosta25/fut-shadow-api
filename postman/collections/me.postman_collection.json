@@ -1,0 +1,58 @@
+{
+  "info": {
+    "_postman_id": "e1ad5460-0581-4246-a030-cffd6f9d3c15",
+    "name": "me",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "25233866"
+  },
+  "item": [
+    {
+      "name": "Success",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base.endpoint}}/api/me",
+          "host": [
+            "{{base.endpoint}}"
+          ],
+          "path": [
+            "api",
+            "me"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Unauthorized",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer invalid",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{base.endpoint}}/api/me",
+          "host": [
+            "{{base.endpoint}}"
+          ],
+          "path": [
+            "api",
+            "me"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}

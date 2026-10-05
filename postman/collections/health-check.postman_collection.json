@@ -15,12 +15,10 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "http://localhost:8080/actuator/health",
-          "protocol": "http",
+          "raw": "{{base.endpoint}}/actuator/health",
           "host": [
-            "localhost"
+            "{{base.endpoint}}"
           ],
-          "port": "8080",
           "path": [
             "actuator",
             "health"

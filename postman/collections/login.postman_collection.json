@@ -8,6 +8,22 @@
   "item": [
     {
       "name": "Success",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();\r",
+              "\r",
+              "pm.environment.set(\"accessToken\", json.accessToken);\r",
+              "pm.environment.set(\"refreshToken\", json.refreshToken);"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
       "request": {
         "method": "POST",
         "header": [],
@@ -21,12 +37,10 @@
           }
         },
         "url": {
-          "raw": "http://localhost:8080/api/auth/login",
-          "protocol": "http",
+          "raw": "{{base.endpoint}}/api/auth/login",
           "host": [
-            "localhost"
+            "{{base.endpoint}}"
           ],
-          "port": "8080",
           "path": [
             "api",
             "auth",
@@ -51,12 +65,10 @@
           }
         },
         "url": {
-          "raw": "http://localhost:8080/api/auth/login",
-          "protocol": "http",
+          "raw": "{{base.endpoint}}/api/auth/login",
           "host": [
-            "localhost"
+            "{{base.endpoint}}"
           ],
-          "port": "8080",
           "path": [
             "api",
             "auth",
@@ -81,12 +93,10 @@
           }
         },
         "url": {
-          "raw": "http://localhost:8080/api/auth/login",
-          "protocol": "http",
+          "raw": "{{base.endpoint}}/api/auth/login",
           "host": [
-            "localhost"
+            "{{base.endpoint}}"
           ],
-          "port": "8080",
           "path": [
             "api",
             "auth",
