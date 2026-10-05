@@ -15,10 +15,10 @@ Table user_metadata {
 
 Table licenses {
   uid UUID [primary key]
+  user_uid UUID [not null]
   license_template_uid UUID [not null]
   created_at timestamptz [not null]
   revoked_at timestamptz
-  user_uid UUID [not null]
 
   checks {
     `revoked_at is NULL OR revoked_at >= created_at` [name: 'chk_license_revoked']
