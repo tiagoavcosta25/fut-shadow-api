@@ -4,6 +4,7 @@ import java.util.UUID;
 
 public record LoginResponse(
         UUID uid,
-        String email
+        String email,
+        String accessToken
 ) {
 }

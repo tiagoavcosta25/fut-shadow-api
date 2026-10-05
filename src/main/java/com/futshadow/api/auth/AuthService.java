@@ -1,9 +1,11 @@
 package com.futshadow.api.auth;
 
 import com.futshadow.api.auth.dto.LoginRequest;
+import com.futshadow.api.auth.dto.LoginResponse;
 import com.futshadow.api.auth.dto.RegisterRequest;
 import com.futshadow.api.auth.exception.EmailAlreadyExistsException;
 import com.futshadow.api.auth.exception.InvalidCredentialsException;
+import com.futshadow.api.security.jwt.JwtService;
 import com.futshadow.api.user.User;
 import com.futshadow.api.user.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -16,10 +18,16 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
 
-    public AuthService(final UserRepository userRepository, final PasswordEncoder passwordEncoder) {
+    public AuthService(
+            final UserRepository userRepository,
+            final PasswordEncoder passwordEncoder,
+            final JwtService jwtService
+    ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
     }
 
     public User register(final RegisterRequest request) {
@@ -35,7 +43,7 @@ public class AuthService {
         return userRepository.save(user);
     }
 
-    public User login(final LoginRequest request) {
+    public LoginResponse login(final LoginRequest request) {
         final String email = normalizeEmail(request.email());
 
         final User user = userRepository.findByEmail(email)
@@ -45,7 +53,9 @@ public class AuthService {
             throw new InvalidCredentialsException();
         }
 
-        return user;
+        final String accessToken = jwtService.generateAccessToken(user);
+
+        return new LoginResponse(user.getUid(), user.getEmail(), accessToken);
     }
 
     private String normalizeEmail(final String email) {

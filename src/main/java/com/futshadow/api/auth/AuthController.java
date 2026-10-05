@@ -40,9 +40,7 @@ public class AuthController {
     public ResponseEntity<LoginResponse> login(
             @Valid @RequestBody final LoginRequest request
     ) {
-        final User user = authService.login(request);
-
-        final LoginResponse response = new LoginResponse(user.getUid(), user.getEmail());
+        final LoginResponse response = authService.login(request);
 
         return ResponseEntity.ok(response);
     }
