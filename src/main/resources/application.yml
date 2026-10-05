@@ -17,7 +17,7 @@ spring:
 security:
   jwt:
     issuer: https://api.futshadow.com
-    secret: a5A1aFdhv802RT9y7n2GPTsH8lk5U/e1+of8afo6rKk=
+    secret: ${JWT_SECRET}
     access-token-expiration: 15m
 
 management:
