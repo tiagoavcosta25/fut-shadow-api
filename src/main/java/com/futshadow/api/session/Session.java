@@ -92,7 +92,9 @@ public class Session {
     }
 
     public void revoke() {
-        this.revokedAt = Instant.now();
+        if (revokedAt == null) {
+            revokedAt = Instant.now();
+        }
     }
 
     @Override

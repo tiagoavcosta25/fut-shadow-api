@@ -106,7 +106,9 @@ public class RefreshToken {
     }
 
     public void revoke() {
-        this.revokedAt = Instant.now();
+        if (revokedAt == null) {
+            revokedAt = Instant.now();
+        }
     }
 
     public void markAsReplaced(final UUID replacedByUid) {

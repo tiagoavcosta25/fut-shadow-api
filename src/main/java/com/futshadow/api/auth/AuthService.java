@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 public class AuthService {
@@ -72,9 +73,15 @@ public class AuthService {
 
         final Session session = sessionService.createSession(user.getUid(), userAgent, ipAddress);
         final String refreshToken = refreshTokenService.createRefreshToken(session).rawToken();
-        final String accessToken = jwtService.generateAccessToken(user);
+        final String accessToken = jwtService.generateAccessToken(user, session);
 
         return new LoginResponse(user.getUid(), user.getEmail(), accessToken, refreshToken);
+    }
+
+    @Transactional
+    public void logout(final UUID sessionUid) {
+        sessionService.revokeSessionByUid(sessionUid);
+        refreshTokenService.revokeAllBySessionUid(sessionUid);
     }
 
     @Transactional
@@ -95,7 +102,7 @@ public class AuthService {
         final CreatedRefreshToken createdRefreshToken = refreshTokenService.createRefreshToken(session);
         final RefreshToken refreshToken = createdRefreshToken.refreshToken();
         final String rawRefreshToken = createdRefreshToken.rawToken();
-        final String accessToken = jwtService.generateAccessToken(user);
+        final String accessToken = jwtService.generateAccessToken(user, session);
 
         oldRefreshToken.markAsReplaced(refreshToken.getUid());
 

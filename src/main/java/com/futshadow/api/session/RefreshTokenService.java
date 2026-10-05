@@ -5,9 +5,11 @@ import com.futshadow.api.security.token.SecureTokenGenerator;
 import com.futshadow.api.security.token.TokenHasher;
 import com.futshadow.api.session.dto.CreatedRefreshToken;
 import com.futshadow.api.session.exception.InvalidRefreshTokenException;
+import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.UUID;
 
 @Service
 public class RefreshTokenService {
@@ -52,5 +54,9 @@ public class RefreshTokenService {
         final RefreshToken savedRefreshToken = refreshTokenRepository.save(refreshToken);
 
         return new CreatedRefreshToken(savedRefreshToken, rawToken);
+    }
+
+    public void revokeAllBySessionUid(final UUID sessionUid) {
+        refreshTokenRepository.revokeAllBySessionUid(sessionUid, Instant.now());
     }
 }

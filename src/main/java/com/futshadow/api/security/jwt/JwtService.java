@@ -1,5 +1,6 @@
 package com.futshadow.api.security.jwt;
 
+import com.futshadow.api.session.Session;
 import com.futshadow.api.user.User;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -19,12 +20,13 @@ public class JwtService {
         this.jwtProperties = jwtProperties;
     }
 
-    public String generateAccessToken(final User user) {
+    public String generateAccessToken(final User user, final Session session) {
         final Instant now = Instant.now();
 
         final JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(jwtProperties.issuer())
                 .subject(user.getUid().toString())
+                .claim("sid", session.getUid().toString())
                 .issuedAt(now)
                 .expiresAt(now.plus(jwtProperties.accessTokenExpiration()))
                 .build();
