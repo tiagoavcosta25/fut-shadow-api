@@ -27,14 +27,14 @@ Table licenses {
 
 Table license_types {
   uid UUID [primary key]
-  code varchar [unique, not null]
+  code varchar(55) [unique, not null]
   claim_policy claim_policy  [not null]
   created_at timestamptz [not null]
 }
 
 Table license_templates {
   uid UUID [primary key]
-  code varchar [unique, not null]
+  code varchar(55) [unique, not null]
   license_type_uid UUID [not null]
   valid_from timestamptz [not null]
   expires_at timestamptz [not null]

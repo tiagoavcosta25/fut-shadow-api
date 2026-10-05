@@ -91,7 +91,7 @@ databaseChangeLog:
 
               - column:
                   name: code
-                  type: varchar
+                  type: varchar(55)
                   constraints:
                     unique: true
                     uniqueConstraintName: uq_license_types_code
@@ -126,7 +126,7 @@ databaseChangeLog:
 
               - column:
                   name: code
-                  type: varchar
+                  type: varchar(55)
                   constraints:
                     unique: true
                     uniqueConstraintName: uq_license_templates_code
