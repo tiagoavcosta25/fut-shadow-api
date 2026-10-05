@@ -2,3 +2,11 @@ databaseChangeLog:
   - include:
       file: changes/001-initial-schema.yaml
       relativeToChangelogFile: true
+
+  - include:
+      file: changes/002-ea-personas.yaml
+      relativeToChangelogFile: true
+
+  - include:
+      file: changes/003-sessions-refresh-tokens.yaml
+      relativeToChangelogFile: true

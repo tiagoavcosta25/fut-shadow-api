@@ -1,0 +1,50 @@
+## Liquibase
+## https://docs.liquibase.com/oss/user-guide-4-33/yaml-changelog-example
+
+databaseChangeLog:
+  - changeSet:
+      id: create-ea-personas
+      author: tiagoavcosta25@gmail.com
+      changes:
+        - createTable:
+            tableName: ea_personas
+            columns:
+              - column:
+                  name: uid
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_ea_personas
+                    nullable: false
+
+              - column:
+                  name: user_uid
+                  type: UUID
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: ea_persona_id
+                  type: bigint
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_ea_persona_ea_persona_id
+
+              - column:
+                  name: persona_name
+                  type: varchar(50)
+
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+
+        - addForeignKeyConstraint:
+            constraintName: fk_ea_personas_user
+            baseTableName: ea_personas
+            baseColumnNames: user_uid
+            referencedTableName: users
+            referencedColumnNames: uid
+            onDelete: CASCADE

@@ -86,7 +86,7 @@ Table sessions {
 Table refresh_tokens {
   uid UUID [primary key]
   session_uid UUID [not null]
-  token_hash varchar [not null, unique]
+  token_hash varchar(64) [not null, unique]
   created_at timestamptz [not null]
   expires_at timestamptz [not null]
   used_at timestamptz

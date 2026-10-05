@@ -1,0 +1,155 @@
+## Liquibase
+## https://docs.liquibase.com/oss/user-guide-4-33/yaml-changelog-example
+
+databaseChangeLog:
+  - changeSet:
+      id: create-sessions
+      author: tiagoavcosta25@gmail.com
+      changes:
+        - createTable:
+            tableName: sessions
+            columns:
+              - column:
+                  name: uid
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sessions
+                    nullable: false
+
+              - column:
+                  name: user_uid
+                  type: UUID
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: user_agent
+                  type: varchar(512)
+
+              - column:
+                  name: ip_address
+                  type: varchar(45)
+
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: expires_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: revoked_at
+                  type: timestamptz
+
+        - addForeignKeyConstraint:
+            constraintName: fk_session_user
+            baseTableName: sessions
+            baseColumnNames: user_uid
+            referencedTableName: users
+            referencedColumnNames: uid
+            onDelete: CASCADE
+
+        - sql:
+            sql: >
+              ALTER TABLE sessions
+              ADD CONSTRAINT chk_session_valid_window
+              CHECK (expires_at > created_at)
+
+        - sql:
+            sql: >
+              ALTER TABLE sessions
+              ADD CONSTRAINT chk_session_revoked
+              CHECK (revoked_at IS NULL OR revoked_at >= created_at)
+
+  - changeSet:
+      id: create-refresh-tokens
+      author: tiagoavcosta25@gmail.com
+      changes:
+        - createTable:
+            tableName: refresh_tokens
+            columns:
+              - column:
+                  name: uid
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_refresh_tokens
+                    nullable: false
+
+              - column:
+                  name: session_uid
+                  type: UUID
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: token_hash
+                  type: varchar(64)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_refresh_token_token_hash
+
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: expires_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: used_at
+                  type: timestamptz
+
+              - column:
+                  name: revoked_at
+                  type: timestamptz
+
+              - column:
+                  name: replaced_by_uid
+                  type: UUID
+
+        - addForeignKeyConstraint:
+            constraintName: fk_refresh_token_session
+            baseTableName: refresh_tokens
+            baseColumnNames: session_uid
+            referencedTableName: sessions
+            referencedColumnNames: uid
+            onDelete: CASCADE
+
+        - addForeignKeyConstraint:
+            constraintName: fk_refresh_token_replacement
+            baseTableName: refresh_tokens
+            baseColumnNames: replaced_by_uid
+            referencedTableName: refresh_tokens
+            referencedColumnNames: uid
+            onDelete: SET NULL
+
+        - sql:
+            sql: >
+              ALTER TABLE refresh_tokens
+              ADD CONSTRAINT chk_refresh_token_valid_window
+              CHECK (expires_at > created_at)
+
+        - sql:
+            sql: >
+              ALTER TABLE refresh_tokens
+              ADD CONSTRAINT chk_refresh_token_used
+              CHECK (used_at IS NULL OR used_at >= created_at)
+
+        - sql:
+            sql: >
+              ALTER TABLE refresh_tokens
+              ADD CONSTRAINT chk_refresh_token_revoked
+              CHECK (revoked_at IS NULL OR revoked_at >= created_at)

@@ -1,7 +1,6 @@
 ## Liquibase
 ## https://docs.liquibase.com/oss/user-guide-4-33/yaml-changelog-example
 
-
 databaseChangeLog:
   - changeSet:
       id: create-users
@@ -72,6 +71,7 @@ databaseChangeLog:
         - sql:
             sql: >
               CREATE TYPE claim_policy AS ENUM ('SINGLE_USE', 'REUSABLE');
+
 
 
   - changeSet:
@@ -172,6 +172,7 @@ databaseChangeLog:
 
 
 
+
   - changeSet:
       id: create-licenses
       author: tiagoavcosta25@gmail.com
@@ -230,6 +231,7 @@ databaseChangeLog:
               ALTER TABLE licenses
               ADD CONSTRAINT chk_license_revoked
               CHECK (revoked_at IS NULL OR revoked_at >= created_at)
+
 
 
   - changeSet:
