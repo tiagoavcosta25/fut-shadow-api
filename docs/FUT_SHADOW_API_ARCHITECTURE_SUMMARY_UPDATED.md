@@ -1,241 +1,373 @@
-# FUT Shadow API — Resumo
+# FUT Shadow API — Current Architecture Summary
 
 ## Stack
 
 ```text
-Java
+Java 21
 Spring Boot
 Spring Security
 Spring Data JPA / Hibernate
 PostgreSQL
 Liquibase
-Docker
+Docker / Testcontainers
+Maven
 ```
 
-Começar como **modular monolith**, não microservices.
+Architecture:
+
+```text
+modular monolith
+package-by-domain
+single Spring Boot application
+```
+
+The backend stays out of the EA search → bid hot path.
 
 ---
 
-## Módulos
+## Current domains
 
 ```text
 auth/
 user/
 session/
+ea_persona/
+security/
 license/
-device/
-bridge/
-config/
-release/
+license_type/
+license_template/
+common/
+```
+
+Later:
+
+```text
 billing/
+bootstrap/config/
+bridge/
+device/
+release/
 ```
-
-`billing/` pode começar praticamente vazio, mas devemos contar com ele desde já.
 
 ---
 
-## Fluxo principal
+## Authentication
 
 ```text
-Extensão abre
-→ login / refresh
-→ GET /api/bootstrap
-→ API valida user + license + device + version
-→ devolve bridge + feature flags + policy
-→ extensão fica READY
-→ bot funciona localmente
+Access token
+→ signed JWT
+→ short-lived (~15 min target)
+
+Refresh token
+→ opaque random token
+→ raw token returned only to client
+→ SHA-256 hash stored in DB
+→ rotation on refresh
+
+Session
+→ server-side authentication lifecycle
+→ ~30 days target
+→ refresh-token lifetime never exceeds session lifetime
 ```
 
-A API **nunca entra no caminho search → bid**.
+Login:
+
+```text
+credentials valid
+→ create Session
+→ create refresh token
+→ create JWT containing sub + sid + role
+→ return JWT + raw refresh token
+```
+
+Refresh:
+
+```text
+raw refresh token
+→ hash
+→ find DB token
+→ validate token + session
+→ mark old token used
+→ create replacement token
+→ link replaced_by_uid
+→ issue new JWT
+→ transaction commits atomically
+```
+
+Logout:
+
+```text
+JWT.sid
+→ revoke Session
+→ revoke refresh tokens for Session
+→ 204
+```
+
+Already-issued access JWT remains cryptographically valid until its short expiry.
 
 ---
 
-## Auth / Security
+## JWT / authorization
+
+JWT claims currently include:
 
 ```text
-Access Token:
-JWT, ~10–15 min
-
-Refresh Token:
-string aleatória/opaque
-longa duração
-guardada hashed no DB
-rotation a cada refresh
+iss
+sub = user UID
+sid = session UID
+role = USER | ADMIN
+iat
+exp
 ```
 
-Spring Security v1:
+Spring Security Resource Server validates signature/timestamps/issuer before controllers execute.
+
+Role mapping:
 
 ```text
-PasswordEncoder → BCrypt
-HTTP session → STATELESS
-CSRF → disabled for bearer-token auth
-/auth/** → public
-/actuator/health → public
-resto → authenticated
+JWT role=ADMIN
+→ ROLE_ADMIN
+→ @PreAuthorize("hasRole('ADMIN')")
 ```
 
-CORS is not authentication. For the extension, prefer API calls from the extension background/service worker with the API host declared in extension permissions; do not treat the EA page origin as the default trusted API origin.
+Method security is enabled with `@EnableMethodSecurity`.
 
-Spring Security protects `/api/**`.
+Admin endpoints use `@PreAuthorize`; invalid/missing JWT normally produces 401, authenticated USER on an ADMIN method produces 403.
 
 ---
 
-## DB inicial
-
-Current v1 schema:
+## Current DB model
 
 ```text
 users
 user_metadata
+ea_personas
+sessions
+refresh_tokens
 license_types
 license_templates
 licenses
 user_license_claims
 ```
 
-Important licence model:
+### users
 
 ```text
-license_type
-→ broad category, e.g. BETA
-→ claim_policy = SINGLE_USE | REUSABLE
-
-license_template
-→ dated concrete template, e.g. BETA_MARCH
-→ valid_from / expires_at
-
-license
-→ concrete assignment of a template to a user
-→ revoked_at optional
-
-user_license_claim
-→ only for SINGLE_USE types
-→ PK (user_uid, license_type_uid)
-→ prevents the same user consuming the same type twice
+uid UUID PK
+email VARCHAR(320) UNIQUE NOT NULL
+password_hash VARCHAR(255) NOT NULL
+role user_role NOT NULL
 ```
 
-Effective licence activity is derived from template dates + `revoked_at`; `ACTIVE`/`EXPIRED` are not persisted in v1.
+`user_role`:
 
-Liquibase is responsible for migrations.
+```text
+USER
+ADMIN
+```
 
-Hibernate:
+Normal registration always creates `USER`.
+
+### sessions
+
+```text
+uid
+user_uid
+user_agent nullable
+ip_address nullable
+created_at
+expires_at
+revoked_at nullable
+```
+
+### refresh_tokens
+
+```text
+uid
+session_uid
+token_hash VARCHAR(64) UNIQUE
+created_at
+expires_at
+used_at
+revoked_at
+replaced_by_uid
+```
+
+Never store raw refresh tokens.
+
+### ea_personas
+
+```text
+uid
+user_uid
+ea_persona_id BIGINT UNIQUE
+persona_name
+created_at
+```
+
+EA persona ID is the stable EA-side identifier currently intended for account/persona association.
+
+---
+
+## Licensing model
+
+### license_types
+
+```text
+uid
+code VARCHAR(55) UNIQUE
+claim_policy SINGLE_USE | REUSABLE
+created_by UUID
+created_at
+```
+
+### license_templates
+
+```text
+uid
+code VARCHAR(55) UNIQUE
+license_type_uid
+created_by UUID
+valid_from
+expires_at
+created_at
+```
+
+Invariant:
+
+```text
+expires_at > valid_from
+```
+
+### licenses
+
+Current core:
+
+```text
+uid
+user_uid
+license_template_uid
+created_at
+revoked_at
+```
+
+Recommended next audit addition while schema is easy to reset:
+
+```text
+issue_source = MANUAL_ADMIN | PAYMENT | SELF_CLAIM | SYSTEM
+issued_by_user_uid nullable
+```
+
+### user_license_claims
+
+```text
+PK (user_uid, license_type_uid)
+claimed_at
+```
+
+Only created for `SINGLE_USE`.
+
+License activity is derived:
+
+```text
+revoked_at IS NULL
+AND template.valid_from <= now
+AND template.expires_at > now
+```
+
+Do not persist duplicate `ACTIVE`/`EXPIRED` state.
+
+---
+
+## Admin management
+
+Admin-only operations:
+
+```text
+create LicenseType
+create LicenseTemplate
+manual license grant
+```
+
+Use:
+
+```java
+@PreAuthorize("hasRole('ADMIN')")
+```
+
+`created_by` and manual-grant actor identity come from `JWT.sub`, never request-controlled actor fields.
+
+---
+
+## Billing direction
+
+Keep:
+
+```text
+Payment != License
+```
+
+Future flow:
+
+```text
+USER starts checkout
+→ backend/provider
+→ payment
+→ signed provider webhook
+→ BillingService verifies + applies idempotency
+→ LicenseService issues license
+```
+
+Webhook routes do not receive FUT Shadow ADMIN JWTs. They are authenticated by the provider's webhook signature.
+
+Never activate a license because a browser reaches a payment success URL.
+
+---
+
+## Liquibase
 
 ```properties
 spring.jpa.hibernate.ddl-auto=validate
+spring.liquibase.enabled=true
 ```
 
-Current changelog shape:
+Liquibase owns schema. Hibernate maps and validates it.
 
-```text
-db/changelog/
-├── db.changelog-master.yaml
-└── changes/
-    └── 001-initial-schema.yaml
-```
-
-Applied migrations are treated as immutable history.
+Applied migrations are immutable once the DB matters. During the current early local-only reset phase, rewriting the initial migration is acceptable only because the local DB is intentionally being dropped/recreated.
 
 ---
 
-## Bootstrap
+## Current implementation checkpoint
 
-Endpoint central:
-
-```http
-GET /api/bootstrap
-```
-
-Resposta aproximada:
-
-```json
-{
-  "license": {
-    "active": true
-  },
-  "client": {
-    "minimumVersion": "41.12.0"
-  },
-  "bridge": {
-    "version": 17,
-    "payload": "...",
-    "signature": "..."
-  },
-  "features": {
-    "ratingFilter": true
-  }
-}
-```
-
----
-
-## Bridge
-
-API guarda/versiona a config da integração EA.
+Completed/mostly completed:
 
 ```text
-user autenticado
-+ licença ativa
-+ versão compatível
-→ recebe bridge
+foundation
+users/register/login
+JWT issuance + validation
+role claim + admin method security
+sessions
+opaque refresh token creation/rotation
+logout/revocation
+/api/me
+EA persona entity/service foundations
+license type/template domain foundations
 ```
 
-Bridge deve ser:
+Current focus:
 
 ```text
-versionada
-assinada
-opcionalmente cifrada
+licensing
+→ admin creation flows
+→ LicenseService issuance
+→ manual ADMIN grant
+→ active-license lookup
 ```
 
-A extensão verifica a assinatura e faz pre-binding antes do Start.
-
----
-
-## Billing — futuro
-
-Provavelmente Stripe ou semelhante.
-
-Fluxo:
+Next major milestone:
 
 ```text
-User → checkout
-→ payment provider
-→ webhook para a nossa API
-→ API valida assinatura
-→ processa event idempotentemente
-→ atualiza subscription
-→ LicenseService ativa/renova licença
+/api/bootstrap
 ```
 
-Nunca confiar numa `success_url` para marcar alguém como pago.
-
-Importante:
-
-```text
-Billing != License
-```
-
-O módulo de billing informa o `LicenseService`, mas Stripe não deve dominar o nosso modelo de licenças.
-
----
-
-## Ordem recomendada
-
-Current checkpoint: foundation/schema are in place; implementation is moving through `User` + register/auth.
-
-```text
-1. Spring Boot + Postgres + Liquibase
-2. User
-3. Register/Login
-4. JWT
-5. Sessions + Refresh Tokens
-6. Licenses
-7. /api/bootstrap
-8. Bridge signing/delivery
-9. Extension integration
-10. Devices
-11. Releases/feature flags
-12. Billing/Stripe
-```
-
-Essa é a arquitetura base que eu usaria.
+Billing remains later, after licensing works independently.

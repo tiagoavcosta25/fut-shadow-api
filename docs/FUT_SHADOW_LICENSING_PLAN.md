@@ -1,50 +1,38 @@
 # FUT Shadow — Licensing Plan
 
-## Objetivo
+## Current objective
 
-O sistema de licensing deve permitir emitir e validar licenças para um utilizador FUT Shadow.
-
-A licença **não deve ser ativada diretamente pelo frontend só porque o utilizador pediu**. Quando houver pagamentos, a ativação deverá acontecer a partir de um evento confiável do provider de pagamento — normalmente um **webhook/callback server-to-server**.
-
-Fluxo mental:
+Implement a provider-independent licensing domain that can support:
 
 ```text
-User paga
-    ↓
-Payment provider
-    ↓
-webhook/callback para FUT Shadow API
-    ↓
-backend valida autenticidade do evento
-    ↓
-backend identifica user + produto/template
-    ↓
-LicenseService emite a licença
+manual ADMIN grants now
+billing-triggered grants later
+optional self-claim/promotional flows
+bootstrap licence validation
 ```
 
-O frontend pode iniciar o checkout, mas **não decide se o pagamento foi concluído**.
+The frontend must never be authoritative about whether a paid license should be activated.
 
 ---
 
-## Modelo atual
+## Current model
 
 ### `license_types`
 
-Representa uma categoria de licença.
-
-Exemplos:
+Broad license category:
 
 ```text
 BETA
 PREMIUM
 ```
 
-Campos principais:
+Current fields:
 
 ```text
 uid
 code
 claim_policy
+created_by
 created_at
 ```
 
@@ -55,51 +43,54 @@ SINGLE_USE
 REUSABLE
 ```
 
+`created_by` references the authenticated admin who created the type.
+
+---
+
 ### `license_templates`
 
-Representa uma campanha/oferta concreta com janela temporal absoluta.
-
-Exemplos:
+Concrete dated issuance/validity template:
 
 ```text
 BETA_WAVE_1
 PREMIUM_LAUNCH_2026
 ```
 
-Campos principais:
+Fields:
 
 ```text
 uid
 code
 license_type_uid
+created_by
 valid_from
 expires_at
 created_at
 ```
 
-Regra:
+Invariant:
 
 ```text
 expires_at > valid_from
 ```
 
-Um template pertence a um `LicenseType`.
+`created_by` references the authenticated admin who created the template.
+
+---
 
 ### `licenses`
 
-Representa uma licença concreta emitida para um user.
-
-Campos:
+Concrete license assigned to a user:
 
 ```text
 uid
-license_template_uid
 user_uid
+license_template_uid
 created_at
 revoked_at
 ```
 
-Uma licença está ativa quando:
+A license is active when:
 
 ```text
 revoked_at == null
@@ -107,310 +98,316 @@ AND now >= template.valid_from
 AND now < template.expires_at
 ```
 
-Não é necessário guardar um campo `ACTIVE` / `EXPIRED`: esse estado é derivado.
+Do not persist `ACTIVE` or `EXPIRED` in v1; these states are derivable.
+
+### Recommended next audit fields
+
+While the schema is still easy to reset, consider adding:
+
+```text
+issue_source
+issued_by_user_uid nullable
+```
+
+with:
+
+```text
+MANUAL_ADMIN
+PAYMENT
+SELF_CLAIM
+SYSTEM
+```
+
+Reason:
+
+```text
+issue_source
+→ how was the license issued?
+
+issued_by_user_uid
+→ which human user initiated it, if applicable?
+```
+
+Do not store payment-provider-specific IDs in `licenses`.
+
+---
 
 ### `user_license_claims`
 
-Serve principalmente para aplicar políticas `SINGLE_USE`.
+Used only to enforce `SINGLE_USE`.
 
-PK:
+Primary key:
 
 ```text
 (user_uid, license_type_uid)
 ```
 
-Exemplo:
+Example:
 
 ```text
-LicenseType: BETA
-claim_policy: SINGLE_USE
+BETA = SINGLE_USE
 
-Templates:
-- BETA_WAVE_1
-- BETA_WAVE_2
+BETA_WAVE_1 claimed
+→ insert (user, BETA)
+
+BETA_WAVE_2 later
+→ same composite PK would already exist
+→ reject
 ```
 
-Se o user reclamar `BETA_WAVE_1`, fica registado:
+For `REUSABLE`, do not create a claim row.
 
-```text
-(user, BETA)
-```
-
-Mesmo que apareça `BETA_WAVE_2`, já não pode reclamar novamente esse tipo.
+The composite PK is also the final DB-level concurrency guarantee if two requests attempt to consume the same single-use type simultaneously.
 
 ---
 
-# Estrutura Java inicial
+## Admin authorization
+
+Creating license types/templates and manual license grants are ADMIN operations.
+
+Current authorization model:
+
+```text
+JWT contains role
+→ JwtAuthenticationConverter
+→ ROLE_ADMIN
+→ @PreAuthorize("hasRole('ADMIN')")
+```
+
+For creation audit:
+
+```text
+created_by = JWT.sub
+```
+
+Never accept `createdBy` from the request body.
+
+Typical endpoints:
+
+```text
+POST /api/admin/license-types
+POST /api/admin/license-templates
+POST /api/admin/licenses
+```
+
+---
+
+## Suggested package/domain direction
+
+Current project may split the license subdomains into packages such as:
 
 ```text
 license/
-├── License.java
-├── LicenseRepository.java
-├── LicenseService.java
-├── LicenseTemplate.java
-├── LicenseTemplateRepository.java
-├── LicenseType.java
-├── LicenseTypeRepository.java
-├── UserLicenseClaim.java
-├── UserLicenseClaimRepository.java
-└── ClaimPolicy.java
+license_type/
+license_template/
 ```
 
-Ordem sugerida de implementação:
+Keep domain responsibilities clear rather than forcing everything into one package.
+
+Typical classes:
 
 ```text
-1. ClaimPolicy
-2. LicenseType
-3. LicenseTemplate
-4. License
-5. UserLicenseClaim
-6. Repositories
-7. LicenseService
+license/
+  License
+  LicenseRepository
+  LicenseService
+  AdminLicenseController
+  UserLicenseClaim
+  UserLicenseClaimId
+  UserLicenseClaimRepository
+
+license_type/
+  LicenseType
+  LicenseTypeRepository
+  LicenseTypeService
+  dto/
+
+license_template/
+  LicenseTemplate
+  LicenseTemplateRepository
+  LicenseTemplateService
+  dto/
 ```
+
+This separation is fine as long as dependencies stay one-way and understandable.
 
 ---
 
-# Responsabilidade do `LicenseService`
+## `LicenseTypeService`
 
-O `LicenseService` deve conter a lógica de domínio da emissão.
+Typical responsibilities:
 
-Por exemplo:
+```text
+create license type
+find by code
+possibly admin-oriented type management later
+```
+
+Creation should receive `createdBy` from the authenticated JWT identity.
+
+---
+
+## `LicenseTemplateService`
+
+Typical responsibilities:
+
+```text
+find LicenseType by code through LicenseTypeService
+create LicenseTemplate
+validate constructor/domain date invariant
+persist and return response
+```
+
+Using `LicenseTypeService` from `LicenseTemplateService` is appropriate when the service owns the lookup/error semantics.
+
+---
+
+## `LicenseService`
+
+Owns actual license issuance/validation.
+
+Core conceptual operation:
 
 ```java
 License issueLicense(
-    UUID userUid,
-    String templateCode
+        UUID userUid,
+        String templateCode,
+        LicenseIssueSource source,
+        UUID issuedByUserUid
 )
 ```
 
-Fluxo:
+Core transaction:
 
 ```text
-procurar LicenseTemplate
-    ↓
-template existe?
-    ↓
-está dentro da janela valid_from / expires_at?
-    ↓
-obter LicenseType
-    ↓
-claim_policy == SINGLE_USE?
-    ↓
-verificar user_license_claims
-    ↓
-se permitido:
-    - criar claim, quando necessário
-    - criar License
+find target user
+→ find template
+→ ensure template is currently valid
+→ get LicenseType
+→ if SINGLE_USE:
+     build UserLicenseClaimId(user, type)
+     already claimed?
+       → yes: reject
+       → no: create claim
+→ create License
+→ persist
 ```
 
-Importante: `issueLicense(...)` é uma operação de domínio.
-
-**Não significa que devas expor imediatamente:**
-
-```text
-POST /api/licenses/claim
-```
-
-para qualquer cliente poder emitir licenças.
+The claim creation and license creation should occur in the same transaction.
 
 ---
 
-# Integração com pagamentos
-
-## Regra principal
-
-A emissão de uma licença paga deve ser acionada por um evento confiável do provider.
-
-Exemplo:
+## Manual grant
 
 ```text
-Extension / Website
-    ↓
-cria checkout
-    ↓
-Stripe / Paddle / Lemon Squeezy / outro provider
-    ↓
-pagamento confirmado
-    ↓
-WEBHOOK
-    ↓
-FUT Shadow API
-    ↓
-LicenseService.issueLicense(...)
-```
-
-O callback do browser após pagamento pode servir para UX:
-
-```text
-"Pagamento concluído"
-```
-
-mas **não deve ser a prova autoritativa de pagamento**.
-
-A prova deve vir do webhook/callback autenticado do provider.
-
-## Estrutura futura possível
-
-Quando escolheres o provider:
-
-```text
-billing/
-├── PaymentWebhookController.java
-├── PaymentService.java
-├── PaymentProviderClient.java
-└── ...
-```
-
-O fluxo seria:
-
-```text
-PaymentWebhookController
-    ↓
-validar assinatura do provider
-    ↓
-PaymentService
-    ↓
-resolver:
-- qual user?
-- qual produto/template?
-- evento já foi processado?
-    ↓
-LicenseService.issueLicense(...)
-```
-
-A lógica de licensing continua em `license/`.
-
-A lógica específica de Stripe/Paddle/etc. fica em `billing/`.
-
----
-
-# Idempotência do webhook
-
-Webhooks podem ser enviados mais do que uma vez.
-
-Exemplo:
-
-```text
-payment.succeeded #123
-→ recebido
-→ licença emitida
-
-payment.succeeded #123
-→ provider repete evento
-```
-
-O segundo evento **não pode emitir uma segunda licença acidentalmente**.
-
-Quando a integração de pagamentos for implementada, deve existir alguma forma de guardar o identificador externo do evento/transação processada.
-
-Conceptualmente:
-
-```text
-external_event_id UNIQUE
-```
-
-ou:
-
-```text
-external_payment_id UNIQUE
-```
-
-Assim:
-
-```text
-evento já processado?
-├── sim → ignorar / responder 2xx
-└── não → processar e guardar
-```
-
-Não é necessário desenhar esta tabela já se o provider ainda não foi escolhido.
-
----
-
-# Segurança
-
-Nunca confiar num request do frontend como:
-
-```json
-{
-  "paid": true,
-  "license": "PREMIUM"
-}
-```
-
-para emitir uma licença.
-
-O cliente controla esse payload.
-
-A cadeia de confiança deve ser:
-
-```text
-payment provider
-→ assinatura/verificação do webhook
-→ backend
+ADMIN JWT
+→ POST /api/admin/licenses
+→ target userUid + templateCode
+→ admin UID from JWT.sub
 → LicenseService
 ```
 
-Também não confiar apenas num `paymentId` enviado pelo cliente sem o confirmar no provider/backend.
+Example semantics:
+
+```text
+issue_source = MANUAL_ADMIN
+issued_by_user_uid = adminUid
+```
+
+Use manual grants for:
+
+```text
+support
+beta access
+compensation
+development/admin tooling
+```
 
 ---
 
-# Primeiro milestone de licensing
+## Paid license flow
 
-Para avançar rápido, implementar primeiro o domínio sem payment provider:
+Paid licenses are not created because the frontend says payment succeeded.
 
-```text
-LicenseType
-→ LicenseTemplate
-→ License
-→ UserLicenseClaim
-→ LicenseService.issueLicense(...)
-```
-
-Testar manualmente/internamente que:
+Flow:
 
 ```text
-REUSABLE
-→ pode emitir de acordo com a regra definida
-
-SINGLE_USE
-→ primeira claim funciona
-→ segunda claim do mesmo LicenseType é rejeitada
-
-revoked_at
-→ licença deixa de ser considerada ativa
-
-valid_from / expires_at
-→ estado ativo é derivado corretamente
+user initiates checkout
+→ provider handles payment
+→ provider sends signed webhook
+→ backend verifies signature
+→ BillingService verifies payment/product/user
+→ idempotency check
+→ LicenseService issues PAYMENT license
 ```
 
-Depois, quando escolheres o provider de pagamento:
+Conceptual audit:
 
 ```text
-webhook/callback
-→ chama a mesma lógica de LicenseService
+issue_source = PAYMENT
+issued_by_user_uid = NULL
 ```
 
-Assim o domínio de licensing não fica acoplado ao provider de pagamentos.
+The payment record holds the provider-specific audit trail.
 
 ---
 
-# Ordem recomendada a partir de agora
+## Idempotency
+
+Payment webhooks may repeat.
+
+Use an external event/payment identifier with a unique constraint.
 
 ```text
-1. Implementar entities de licensing
-2. Implementar repositories
-3. Implementar LicenseService.issueLicense(...)
-4. Implementar consulta de licença ativa do user
-5. Só depois integrar billing/payment provider
-6. Webhook confirmado → issueLicense(...)
-7. Mais tarde usar licença em /api/bootstrap
+already processed?
+→ yes: no second license
+→ no: process and mark as processed
 ```
 
-O ponto importante é:
+Do not rely only on application-side "exists" checks for concurrency-sensitive uniqueness; keep DB uniqueness constraints.
+
+---
+
+## License lookup
+
+The next useful read operation is active license lookup for a user.
+
+Conceptually:
 
 ```text
-Payment provider decide se houve pagamento
-LicenseService decide se uma licença pode ser emitida
-License representa o direito que o user possui
+licenses for user
+→ join template
+→ revoked_at is null
+→ valid_from <= now
+→ expires_at > now
+```
+
+Later `/api/bootstrap` uses this result to decide whether protected functionality may start.
+
+---
+
+## Billing boundary
+
+```text
+BillingService:
+"was a valid payment made and what internal product did it purchase?"
+
+LicenseService:
+"can this license be issued and what is its effective state?"
+```
+
+Never let Stripe/Paddle/etc. define core license entities.
+
+---
+
+## Immediate implementation order
+
+```text
+1. Finish LicenseType + LicenseTemplate admin creation
+2. Finish LicenseService issuance logic
+3. Add manual ADMIN grant endpoint
+4. Add issue-source audit fields if desired now
+5. Add active-license lookup
+6. Connect active license to /api/bootstrap
+7. Only then start real billing integration
 ```

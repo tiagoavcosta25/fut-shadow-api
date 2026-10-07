@@ -1,1896 +1,811 @@
-# FUT Shadow Backend/API Architecture — Agent Handoff
+# FUT Shadow Backend/API Architecture — Current Agent Handoff
 
 ## Purpose
 
-This document is the backend/API architecture handoff for FUT Shadow.
+This is the current backend/API continuation document for FUT Shadow.
 
-It is intended for another AI agent, Codex session, or developer who needs enough context to continue implementation without re-deriving the system design.
+Use it when starting a new developer/Codex/AI session so the backend design does not need to be re-derived.
 
-The current architectural direction is:
+Current architecture:
 
 ```text
-Chrome/Opera Extension
-        │
-        │ HTTPS during auth/bootstrap/config
-        ▼
-Spring Boot API
-        │
-        ▼
+Browser Extension
+    ↓ HTTPS for auth/bootstrap/config
+Spring Boot modular monolith
+    ↓
 PostgreSQL
 + Liquibase
 ```
 
-A future billing/payment provider such as Stripe may be integrated through webhooks.
-
-The backend should initially be built as a **modular monolith**, not microservices.
-
----
-
-# 1. Project context
-
-FUT Shadow is a browser extension for the EA Sports FC Ultimate Team Web App.
-
-The extension contains:
-
-- UI;
-- local sniping engine;
-- reverse-engineered EA integration;
-- Transfer Market searching;
-- buy/bid logic;
-- listing/move/navigation logic;
-- rating/filtering logic;
-- runtime configuration.
-
-A separate protection architecture exists for hiding as much EA-specific integration as reasonably possible without adding latency to the search → bid path.
-
-The API discussed here supports that architecture.
-
-The backend is primarily responsible for:
-
-- authentication;
-- sessions/tokens;
-- licensing;
-- devices;
-- remote bridge/config delivery;
-- feature flags;
-- extension version policy;
-- release metadata;
-- future billing/payment integration.
-
-The backend must **not** sit in the hot search → bid path.
-
----
-
-# 2. Main goals
-
-The API should provide:
+Critical rule:
 
 ```text
-Auth
-Licensing
-Device/session management
-Bridge/config bootstrap
-Feature flags
-Version enforcement
-Release metadata
-Future billing/webhooks
+The backend must never add meaningful latency to:
+EA search response → candidate decision → bid/buy call
 ```
 
-The extension should ideally perform one bootstrap call after authentication and then operate locally.
-
-Example:
-
-```text
-Extension starts
-    ↓
-Login / refresh session
-    ↓
-GET /api/bootstrap
-    ↓
-API validates:
-    user
-    licence
-    device/session
-    extension version
-    ↓
-API returns:
-    licence state
-    bridge package
-    feature flags
-    client policy
-    user metadata
-    ↓
-Extension becomes READY
-```
-
-No API call is required between EA search results and `bid()`.
+Backend interaction happens before/around authentication/bootstrap, not inside the hot trading loop.
 
 ---
 
-# 3. Technology stack
-
-Preferred stack:
+# 1. Stack
 
 ```text
-Java
+Java 21
 Spring Boot
 Spring Security
 Spring Data JPA / Hibernate
 PostgreSQL
 Liquibase
-Docker
+Maven
+Docker / Docker Compose
+Testcontainers
 ```
 
-Optional later additions:
+Authentication JWT implementation:
 
 ```text
-Object storage for bridge/release blobs
-Redis only if there is a demonstrated need
-Payment provider such as Stripe
+Spring Security OAuth2 Resource Server
+Nimbus JwtEncoder / JwtDecoder
+HS256 currently
 ```
 
-Avoid adding unnecessary infrastructure early:
-
-```text
-No microservices
-No Kafka
-No Kubernetes
-No API Gateway
-No dedicated OAuth server
-No Redis unless needed
-```
+Do not add JJWT/custom JWT crypto without a concrete reason.
 
 ---
 
-# 4. Architectural style
+# 2. Architecture style
 
-Use a **modular monolith**.
+Use a **modular monolith** with package-by-domain.
 
-Prefer package-by-domain rather than one global controller/service/repository layer.
-
-Recommended package layout:
+Current/likely packages:
 
 ```text
-com.futshadow.api
-
-auth/
-    AuthController
-    AuthService
-    JwtService
-    RefreshTokenService
-
-user/
-    User
-    UserRepository
-    UserService
-
-license/
-    License
-    LicenseController
-    LicenseService
-
-device/
-    Device
-    DeviceController
-    DeviceService
-
-session/
-    Session
-    SessionRepository
-    SessionService
-
-bridge/
-    BridgeController
-    BridgeService
-    BridgeVersion
-    BridgeSigner
-    BridgeEncryptor
-
-config/
-    BootstrapController
-    ConfigService
-    FeatureFlag
-    FeatureFlagService
-
-release/
-    Release
-    ReleaseController
-    ReleaseService
-
-billing/
-    BillingService
-    CheckoutController
-    WebhookController
-    SubscriptionService
-    PaymentEvent
-
-security/
-    SecurityConfig
-    JwtAuthenticationFilter
-    CurrentUser
-
-common/
-    ApiExceptionHandler
-    ClockProvider
-    CryptoUtils
-```
-
-The package structure can evolve, but domain boundaries should remain clear.
-
----
-
-# 5. Authentication model
-
-Recommended model:
-
-```text
-Short-lived access token
-+
-Long-lived opaque refresh token
-```
-
-## Access token
-
-Use JWT.
-
-Suggested lifetime:
-
-```text
-10–15 minutes
-```
-
-JWT contains only necessary claims, for example:
-
-```json
-{
-  "sub": "user-uuid",
-  "sessionId": "session-uuid",
-  "iat": 0,
-  "exp": 0
-}
-```
-
-Do not put sensitive licence/config data directly in the JWT.
-
-## Refresh token
-
-Use a random opaque token, not another JWT.
-
-Example lifecycle:
-
-```text
-Client receives random refresh token
-        ↓
-Client stores it securely enough for the browser-extension context
-        ↓
-Server stores only a hash/fingerprint
-        ↓
-Refresh rotates token
-        ↓
-Old token becomes invalid
-```
-
-Potential DB representation:
-
-```text
-refresh_tokens
---------------
-id
-session_id
-token_hash
-created_at
-expires_at
-revoked_at
-replaced_by
-```
-
-Refresh token rotation should be used.
-
----
-
-# 6. Password storage
-
-Use one-way password hashing.
-
-Recommended:
-
-```text
-Argon2
-or
-BCrypt
-```
-
-Never store plaintext passwords.
-
-Never use reversible encryption for passwords.
-
----
-
-# 7. Core auth endpoints
-
-Initial endpoint set:
-
-```http
-POST /auth/register
-POST /auth/login
-POST /auth/refresh
-POST /auth/logout
-```
-
-Authenticated endpoints:
-
-```http
-GET /api/me
-GET /api/license
-GET /api/bootstrap
+com.futshadow.api/
+├── auth/
+├── user/
+├── session/
+├── ea_persona/
+├── license/
+├── license_type/
+├── license_template/
+├── security/
+│   ├── jwt/
+│   ├── refresh_token/
+│   ├── session/
+│   └── token/
+├── common/
+│   └── web/
+└── ...
 ```
 
 Later:
 
-```http
-GET  /api/devices
-POST /api/devices/register
-POST /api/devices/{id}/revoke
+```text
+billing/
+bootstrap/config/
+bridge/
+device/
+release/
 ```
+
+Do not create Maven submodules/microservices for these domains.
 
 ---
 
-# 8. Spring Security model
+# 3. API routing
 
-Use stateless HTTP security for normal API requests.
+Application controllers use a custom `@ApiController` plus MVC path-prefix configuration so application endpoints receive `/api` without hardcoding it everywhere.
 
-Current v1 security configuration should stay deliberately small:
-
-```text
-PasswordEncoder bean
-→ BCrypt for password hashing
-
-SecurityFilterChain
-→ CSRF disabled
-→ HTTP session policy STATELESS
-→ /auth/** permitted
-→ /actuator/health permitted
-→ everything else authenticated
-```
-
-Conceptual configuration:
+Conceptually:
 
 ```java
-http
-    .csrf(csrf -> csrf.disable())
-    .sessionManagement(session ->
-        session.sessionCreationPolicy(
-            SessionCreationPolicy.STATELESS
-        )
-    )
-    .authorizeHttpRequests(auth -> auth
-        .requestMatchers("/auth/**").permitAll()
-        .requestMatchers("/actuator/health").permitAll()
-        .anyRequest().authenticated()
-    );
+@ApiController
+@RequestMapping("/auth")
 ```
 
-Why CSRF is disabled in this design:
+becomes:
 
 ```text
-The API does not use cookie-based authenticated HTTP sessions.
-Authenticated requests will use:
-
-Authorization: Bearer <JWT>
-
-The browser does not automatically attach that bearer token to arbitrary
-cross-site requests, so the classic CSRF threat model does not apply to the
-normal API authentication flow.
+/api/auth/...
 ```
 
-If authentication is later moved into automatically-sent cookies, this decision must be revisited.
-
-## CORS and extension requests
-
-CORS is a browser-enforced cross-origin policy; it is not an authentication mechanism and does not protect the API from `curl`, Postman, another backend, or any non-browser client.
-
-Preferred extension architecture:
+Actuator remains:
 
 ```text
-EA page / injected UI
-        ↓ message
-extension background/service worker
-        ↓ HTTPS
-FUT Shadow API
+/actuator/health
 ```
 
-The extension background/service worker should call the FUT Shadow API using the extension's own permissions/`host_permissions`. Do not assume the EA website origin is the API's trusted origin merely because the extension runs on the EA page.
-
-Do not add broad CORS rules pre-emptively. Configure CORS only when a concrete browser integration requires it, and then allow only the required origins, methods and headers.
-
-A JWT filter will later validate access tokens and create the Spring Security authentication context.
-
-Payment-provider webhook routes may later be unauthenticated from Spring Security's user perspective, but must be validated using the provider's webhook signature.
+Security matchers must use the externally visible `/api/...` paths.
 
 ---
 
-# 9. PostgreSQL + Liquibase
+# 4. Users
 
-PostgreSQL is the relational database.
-
-Liquibase owns schema evolution.
-
-Hibernate should not mutate production schema automatically.
-
-Recommended settings:
-
-```properties
-spring.jpa.hibernate.ddl-auto=validate
-spring.liquibase.enabled=true
-```
-
-Current changelog structure:
-
-```text
-src/main/resources/db/changelog/
-    db.changelog-master.yaml
-
-    changes/
-        001-initial-schema.yaml
-```
-
-The master changelog includes migration files explicitly:
-
-```yaml
-databaseChangeLog:
-  - include:
-      file: changes/001-initial-schema.yaml
-      relativeToChangelogFile: true
-```
-
-`001-initial-schema.yaml` may contain several small, coherent changeSets, for example one table or logical schema change per changeSet.
-
-Applied migrations are immutable history. Once a migration has been applied to a database that must be preserved, do not rewrite it to make future changes. Add a new migration instead:
-
-```text
-002-add-sessions.yaml
-003-add-refresh-tokens.yaml
-004-add-devices.yaml
-...
-```
-
-Liquibase is the schema source of truth. JPA annotations describe the Java ↔ SQL mapping and allow Hibernate validation, but they must not be relied on to create production constraints.
-
----
-
-# 10. Initial data model
-
-The current v1 schema deliberately separates account identity, licence category, dated licence templates, concrete user licences, and single-use claims.
-
-## users
+Current user model:
 
 ```text
 users
 -----
 uid UUID PK
-email VARCHAR(320) NOT NULL UNIQUE
+email VARCHAR(320) UNIQUE NOT NULL
 password_hash VARCHAR(255) NOT NULL
+role user_role NOT NULL
 ```
 
-`uid` is generated by the application/Hibernate in the current JPA direction.
-
-Password rules such as minimum input length belong in request validation before hashing. The database stores only `password_hash`.
-
-## user_metadata
+Native PostgreSQL enum:
 
 ```text
-user_metadata
--------------
-user_uid UUID PK/FK -> users.uid
+USER
+ADMIN
+```
+
+Normal registration sets:
+
+```text
+role = USER
+```
+
+The register request must never accept a caller-controlled role.
+
+Java native enum mapping uses:
+
+```java
+@Enumerated(EnumType.STRING)
+@JdbcTypeCode(SqlTypes.NAMED_ENUM)
+```
+
+---
+
+# 5. Authentication
+
+## Passwords
+
+Use BCrypt.
+
+Never store raw passwords.
+
+Email is normalized using trim + lowercase with `Locale.ROOT`.
+
+Login returns the same invalid-credentials behavior for unknown email and wrong password to avoid account enumeration.
+
+---
+
+## Access JWT
+
+Target lifetime:
+
+```text
+~15 minutes
+```
+
+Current claims:
+
+```json
+{
+  "iss": "https://api.futshadow.com",
+  "sub": "user-uuid",
+  "sid": "session-uuid",
+  "role": "USER|ADMIN",
+  "iat": 0,
+  "exp": 0
+}
+```
+
+Meaning:
+
+```text
+sub
+→ user identity
+
+sid
+→ session identity
+
+role
+→ authorization role
+```
+
+JWT payload is signed, not encrypted. Do not place secrets in claims.
+
+---
+
+## JWT validation
+
+Spring Security OAuth2 Resource Server validates incoming Bearer JWTs before controllers execute.
+
+JwtDecoder validates:
+
+```text
+signature
+issuer
+timestamps / exp
+```
+
+Do not manually check `jwt.getExpiresAt()` in every controller.
+
+Spring's timestamp validation may include clock-skew tolerance; do not work around this in controllers.
+
+---
+
+# 6. Admin authorization
+
+Method security is enabled:
+
+```java
+@EnableMethodSecurity
+```
+
+`JwtGrantedAuthoritiesConverter` maps:
+
+```text
+JWT role=ADMIN
+→ ROLE_ADMIN
+```
+
+Admin operations use:
+
+```java
+@PreAuthorize("hasRole('ADMIN')")
+```
+
+Behavior:
+
+```text
+no/invalid JWT → 401
+USER JWT → 403
+ADMIN JWT → method runs
+```
+
+Because role is embedded in the short-lived JWT, DB role changes can remain stale until token expiry. This is accepted for v1.
+
+---
+
+# 7. Sessions
+
+Current DB direction:
+
+```text
+sessions
+--------
+uid UUID PK
+user_uid UUID NOT NULL
+user_agent VARCHAR(512) NULL
+ip_address VARCHAR(45) NULL
 created_at TIMESTAMPTZ NOT NULL
-last_login_at TIMESTAMPTZ NULL
+expires_at TIMESTAMPTZ NOT NULL
+revoked_at TIMESTAMPTZ NULL
 ```
 
-This is a deliberate 1:1 extension table for user metadata that may grow independently later.
-
-Delete policy:
+Invariants:
 
 ```text
-users -> user_metadata
-ON DELETE CASCADE
+expires_at > created_at
+revoked_at IS NULL OR revoked_at >= created_at
 ```
 
-Metadata has no meaning without its user.
+Current target session lifetime:
 
-## claim_policy
+```text
+~30 days
+```
 
-PostgreSQL enum:
+A login creates a new Session. Multiple sessions per user are allowed for now.
+
+User agent/IP are metadata, not authentication proof.
+
+---
+
+# 8. Refresh tokens
+
+Use an opaque cryptographically random token, not another JWT.
+
+Client receives:
+
+```text
+raw refresh token
+```
+
+DB stores only:
+
+```text
+SHA-256 hash
+```
+
+Current hash representation is a fixed 64-character hex string.
+
+Schema:
+
+```text
+refresh_tokens
+--------------
+uid UUID PK
+session_uid UUID FK NOT NULL
+token_hash VARCHAR(64) UNIQUE NOT NULL
+created_at TIMESTAMPTZ NOT NULL
+expires_at TIMESTAMPTZ NOT NULL
+used_at TIMESTAMPTZ NULL
+revoked_at TIMESTAMPTZ NULL
+replaced_by_uid UUID NULL
+```
+
+Refresh token expiry is:
+
+```text
+min(now + configured refresh lifetime, session.expires_at)
+```
+
+So a refresh token can never outlive its Session.
+
+---
+
+## Refresh rotation
+
+Current flow:
+
+```text
+raw token
+→ hash
+→ DB lookup
+→ validate session/token expiry/revocation/used state
+→ mark old token used
+→ create new raw token + DB hash
+→ old.replaced_by_uid = new token UID
+→ issue new access JWT
+→ commit transaction
+```
+
+The entire refresh operation should be transactional.
+
+Known hardening to add later:
+
+```text
+concurrent refresh race handling
+reuse detection / session revocation on replay
+```
+
+Do not block current progress on distributed locking.
+
+---
+
+# 9. Logout
+
+Access JWT contains `sid`.
+
+Logout:
+
+```text
+POST /api/auth/logout
+→ read sid from authenticated JWT
+→ revoke Session
+→ revoke refresh tokens belonging to Session
+→ 204 No Content
+```
+
+The already-issued access JWT remains cryptographically valid until `exp`.
+
+This is accepted for v1 because the access token is short-lived and no further refresh is possible after session revocation.
+
+---
+
+# 10. EA personas
+
+Current table:
+
+```text
+ea_personas
+-----------
+uid UUID PK
+user_uid UUID NOT NULL FK
+ea_persona_id BIGINT UNIQUE NOT NULL
+persona_name VARCHAR(50) NULL
+created_at TIMESTAMPTZ NOT NULL
+```
+
+`ea_persona_id` is the useful stable EA persona identifier from the EA account-info response.
+
+A user may own multiple personas.
+
+Current service direction includes a get-or-create flow with owner validation.
+
+The DB unique constraint on `ea_persona_id` is the final protection against concurrent duplicate creation; application code may catch `DataIntegrityViolationException` after `saveAndFlush()` and re-read the existing row.
+
+Session ↔ EA persona binding can be added when the extension flow needs it; it does not need to block licensing.
+
+---
+
+# 11. Licensing
+
+Licensing is its own domain and is independent from authentication and billing.
+
+```text
+Authentication != License
+Payment != License
+```
+
+## `claim_policy`
+
+Native PostgreSQL enum:
 
 ```text
 SINGLE_USE
 REUSABLE
 ```
 
-## license_types
+## `license_types`
 
 ```text
-license_types
--------------
 uid UUID PK
-code VARCHAR NOT NULL UNIQUE
+code VARCHAR(55) UNIQUE NOT NULL
 claim_policy claim_policy NOT NULL
+created_by UUID NOT NULL FK -> users.uid
 created_at TIMESTAMPTZ NOT NULL
 ```
 
-Examples:
+Creation is ADMIN-only.
+
+`created_by` comes from the authenticated admin's `JWT.sub`.
+
+## `license_templates`
 
 ```text
-BETA
-PREMIUM
-```
-
-The type expresses the broad licence category and its claim policy.
-
-## license_templates
-
-```text
-license_templates
------------------
 uid UUID PK
-code VARCHAR NOT NULL UNIQUE
+code VARCHAR(55) UNIQUE NOT NULL
 license_type_uid UUID NOT NULL FK -> license_types.uid
+created_by UUID NOT NULL FK -> users.uid
 valid_from TIMESTAMPTZ NOT NULL
 expires_at TIMESTAMPTZ NOT NULL
 created_at TIMESTAMPTZ NOT NULL
 ```
 
-Examples:
+Invariant:
 
 ```text
-BETA_MARCH
-BETA_APRIL
+expires_at > valid_from
 ```
 
-A template is a dated concrete issuance window, not a reusable monthly subscription plan.
+## `licenses`
 
-Database invariant:
-
-```text
-CHECK (expires_at > valid_from)
-```
-
-Delete policy:
+Current core:
 
 ```text
-license_types -> license_templates
-ON DELETE RESTRICT
-```
-
-## licenses
-
-```text
-licenses
---------
 uid UUID PK
-license_template_uid UUID NOT NULL FK -> license_templates.uid
-user_uid UUID NOT NULL FK -> users.uid
+user_uid UUID NOT NULL
+license_template_uid UUID NOT NULL
 created_at TIMESTAMPTZ NOT NULL
 revoked_at TIMESTAMPTZ NULL
 ```
 
-Database invariant:
+Invariant:
 
 ```text
-CHECK (revoked_at IS NULL OR revoked_at >= created_at)
+revoked_at IS NULL OR revoked_at >= created_at
 ```
 
-Delete policies:
+Effective state:
 
 ```text
-users -> licenses
-ON DELETE RESTRICT
+revoked_at != null
+→ revoked
 
-license_templates -> licenses
-ON DELETE RESTRICT
+now < valid_from
+→ not started
+
+valid_from <= now < expires_at && revoked_at == null
+→ active
+
+now >= expires_at
+→ expired
 ```
 
-The effective licence state is intentionally derived rather than redundantly persisted:
+Do not store duplicated `ACTIVE`/`EXPIRED`.
+
+### Recommended next audit addition
+
+While schema resets are still cheap:
 
 ```text
-revoked_at != NULL
-→ REVOKED/CANCELLED
+issue_source
+→ MANUAL_ADMIN | PAYMENT | SELF_CLAIM | SYSTEM
 
-now < template.valid_from
-→ NOT_STARTED
-
-template.valid_from <= now < template.expires_at
-and revoked_at IS NULL
-→ ACTIVE
-
-now >= template.expires_at
-→ EXPIRED
+issued_by_user_uid UUID NULL
 ```
 
-Do not persist `ACTIVE`/`EXPIRED` merely as duplicated state. Add a persisted status later only if the domain needs non-derivable states such as `SUSPENDED` or `PENDING_REVIEW`.
-
-## user_license_claims
+Semantics:
 
 ```text
-user_license_claims
--------------------
-user_uid UUID NOT NULL FK -> users.uid
-license_type_uid UUID NOT NULL FK -> license_types.uid
+manual admin grant
+→ MANUAL_ADMIN + admin UID
+
+payment
+→ PAYMENT + null human actor
+
+self claim
+→ SELF_CLAIM + claiming user UID
+
+system
+→ SYSTEM + null
+```
+
+Provider-specific payment IDs stay in billing.
+
+## `user_license_claims`
+
+```text
+user_uid UUID NOT NULL
+license_type_uid UUID NOT NULL
 claimed_at TIMESTAMPTZ NOT NULL
 
-PRIMARY KEY (user_uid, license_type_uid)
+PK (user_uid, license_type_uid)
 ```
 
-This table is not a general licence history table. It records consumption of licence types whose `claim_policy` is `SINGLE_USE`.
+Only used for `SINGLE_USE`.
 
-Example:
+For `REUSABLE`, do not create a claim row.
 
-```text
-BETA.claim_policy = SINGLE_USE
-
-User A claims BETA_MARCH
-→ insert (User A, BETA) in user_license_claims
-
-Later BETA_APRIL is offered
-→ the same composite PK already exists
-→ the user cannot consume BETA again
-```
-
-For `REUSABLE` licence types, the application does not create a claim row.
-
-The business layer decides whether a type uses claim enforcement; the composite primary key gives the database concurrency-safe guarantee that the same `(user, license_type)` claim cannot be inserted twice.
-
-Delete policies:
-
-```text
-users -> user_license_claims
-ON DELETE RESTRICT
-
-license_types -> user_license_claims
-ON DELETE RESTRICT
-```
-
-## Account status
-
-Account states such as:
-
-```text
-ACTIVE
-DISABLED
-BANNED
-```
-
-remain a likely future requirement, but are intentionally not in the current initial schema yet. Account state must remain independent from licence state when added.
+The composite PK gives the final concurrency-safe guarantee against duplicate single-use consumption.
 
 ---
 
-## sessions
+# 12. Licensing services/controllers
+
+Current project can keep separate services for type/template management:
 
 ```text
-sessions
---------
-id UUID PK
-user_id FK
-device_id FK nullable initially
-created_at
-last_seen_at
-expires_at
-revoked_at
-ip_hash optional
-user_agent optional
+LicenseTypeService
+LicenseTemplateService
+LicenseService
 ```
 
-A login creates a session.
+This is reasonable because admin resource management and actual license issuance are distinct operations.
 
-Refresh tokens belong to a session.
+`LicenseTemplateService` may depend on `LicenseTypeService` to reuse its lookup/error behavior.
 
-Revoking a session invalidates its refresh chain.
+Admin endpoints:
+
+```text
+POST /api/admin/license-types
+POST /api/admin/license-templates
+POST /api/admin/licenses
+```
+
+All should use:
+
+```java
+@PreAuthorize("hasRole('ADMIN')")
+```
+
+Manual grant target user may come from the request body, but admin actor identity always comes from `JWT.sub`.
 
 ---
 
-## refresh_tokens
+# 13. License issuance
+
+The central operation should be independent of HTTP:
 
 ```text
-refresh_tokens
---------------
-id UUID PK
-session_id FK
-token_hash
-created_at
-expires_at
-used_at
-revoked_at
-replaced_by_token_id nullable
+LicenseService.issueLicense(...)
 ```
 
-Never store the raw refresh token.
+Transactional flow:
+
+```text
+find user
+→ find template
+→ validate current template window
+→ obtain type
+→ if SINGLE_USE:
+     ensure claim does not already exist
+     create claim
+→ create license
+→ persist
+```
+
+Manual and billing flows must reuse the same domain operation.
 
 ---
 
-## devices
+# 14. Billing — later
 
-```text
-devices
--------
-id UUID PK
-user_id FK
-device_name
-public_key nullable initially
-fingerprint nullable
-first_seen_at
-last_seen_at
-revoked_at
-created_at
-```
-
-Device binding is a later hardening feature.
-
-Do not block v1 implementation on cryptographic device registration.
-
----
-
-# 11. Device binding — later phase
-
-Future flow:
-
-```text
-First trusted install
-    ↓
-Client generates keypair
-    ↓
-POST /api/devices/register
-    publicKey
-    device metadata
-    ↓
-API stores public key
-```
-
-Later authentication can include a challenge:
-
-```text
-API → challenge
-Client → signs challenge
-API → verifies using stored public key
-```
-
-This helps against simple token copying and device sharing.
-
-It does not stop a fully compromised local machine.
-
----
-
-# 12. Bootstrap endpoint
-
-The recommended main runtime endpoint is:
-
-```http
-GET /api/bootstrap
-Authorization: Bearer <access-token>
-```
-
-Purpose:
-
-> Give the extension everything it needs before starting the bot.
-
-Conceptual response:
-
-```json
-{
-  "user": {
-    "id": "uuid",
-    "plan": "beta"
-  },
-
-  "license": {
-    "active": true,
-    "expiresAt": "2027-01-01T00:00:00Z",
-    "maxDevices": 2
-  },
-
-  "client": {
-    "minimumVersion": "41.12.0",
-    "latestVersion": "41.12.4",
-    "updateRequired": false
-  },
-
-  "bridge": {
-    "version": 17,
-    "eaVersion": "fc27",
-    "payload": "...",
-    "signature": "..."
-  },
-
-  "features": {
-    "ratingFilter": true,
-    "futggSelling": false,
-    "autoBuy": true
-  }
-}
-```
-
-The bootstrap endpoint should validate:
-
-```text
-authenticated user
-account status
-licence state
-device/session state
-client version
-bridge compatibility
-```
-
-The extension then works locally.
-
----
-
-# 13. Bridge/config subsystem
-
-The bridge contains declarative metadata needed to resolve EA-specific functionality in the extension.
-
-The backend needs to version and deliver it.
-
-Possible table:
-
-```text
-bridge_versions
----------------
-id UUID PK
-version INTEGER UNIQUE
-ea_version
-minimum_client_version
-payload
-payload_hash
-signature
-enabled
-created_at
-```
-
-For early development, storing payload in PostgreSQL is acceptable.
-
-Later:
-
-```text
-PostgreSQL
-→ bridge metadata
-
-Object storage
-→ bridge blob
-```
-
-may be preferable.
-
----
-
-# 14. Bridge signing
-
-The backend should sign bridge payloads.
-
-Conceptually:
-
-```text
-Backend holds private signing key
-Extension embeds public verification key
-```
-
-Server:
-
-```text
-payload
-→ hash
-→ sign(privateKey)
-```
-
-Client:
-
-```text
-payload + signature
-→ verify(publicKey)
-```
-
-Purpose:
-
-- integrity;
-- authenticity;
-- prevent modified bridge payloads being silently accepted.
-
-The private key must never ship with the extension.
-
----
-
-# 15. Bridge encryption
-
-Encryption may be added on top of signing.
-
-Purpose:
-
-- reduce passive inspection;
-- avoid obvious plaintext mappings in API traffic/storage/cache.
-
-Do not confuse encryption with absolute local secrecy.
-
-After authentication, a capable reverser may still observe decrypted runtime data.
-
-Signing is more important for correctness/integrity than encryption.
-
----
-
-# 16. Feature flags/config
-
-Feature flags should be centrally controllable.
-
-Possible table:
-
-```text
-feature_flags
--------------
-id
-key
-enabled
-minimum_plan nullable
-minimum_client_version nullable
-created_at
-updated_at
-```
-
-Example config:
-
-```json
-{
-  "ratingFilter": true,
-  "sellUsingFutgg": false,
-  "autoBuy": true
-}
-```
-
-Initially, flags can simply be included in `/api/bootstrap`.
-
-Avoid building an over-engineered feature-flag platform.
-
----
-
-# 17. Client version policy
-
-The API should be able to express:
-
-```text
-minimum supported extension version
-latest available extension version
-forced update yes/no
-```
-
-Possible table:
-
-```text
-releases
---------
-id
-version
-channel
-sha256
-storage_key nullable
-enabled
-required
-created_at
-```
-
-Bootstrap may return:
-
-```json
-{
-  "minimumVersion": "41.12.0",
-  "latestVersion": "41.12.4",
-  "updateRequired": true
-}
-```
-
----
-
-# 18. Release storage
-
-Do not necessarily store large extension ZIPs/binaries inside PostgreSQL.
-
-Preferred later model:
-
-```text
-PostgreSQL
-→ version metadata
-→ hash
-→ storage key
-→ release policy
-
-Object storage
-→ actual artifact
-```
-
-For an initial prototype, local/static storage may be enough.
-
----
-
-# 19. Billing module — future requirement
-
-Billing is expected eventually.
-
-Likely providers:
-
-```text
-Stripe
-or another checkout/subscription provider
-```
-
-The domain should be designed so licensing is not coupled directly to Stripe.
-
-Recommended module:
+Keep billing separate:
 
 ```text
 billing/
-    BillingService
-    CheckoutController
-    StripeWebhookController
-    SubscriptionService
-    PaymentEventService
+→ checkout/payment/provider logic
+
+license/
+→ license rules/state
 ```
 
-Potential tables:
+Flow:
 
 ```text
-billing_customers
-subscriptions
-payment_events
+user starts checkout
+→ backend/provider
+→ payment
+→ provider sends signed webhook
+→ verify provider signature
+→ idempotency check
+→ resolve user/product/template
+→ LicenseService issues PAYMENT license
 ```
+
+Webhook endpoint does not receive FUT Shadow ADMIN credentials.
+
+Spring Security may `permitAll()` the webhook route from user JWT auth, but the provider signature is mandatory.
+
+Never activate a license because a browser reaches `success_url`.
+
+Use a DB unique external event/payment identifier for webhook idempotency.
 
 ---
 
-# 20. Billing flow
+# 15. Bootstrap
 
-Typical future flow:
-
-```text
-User chooses a plan
-    ↓
-Client/backend creates checkout session
-    ↓
-User pays on provider-hosted checkout
-    ↓
-Provider processes payment
-    ↓
-Provider sends webhook to FUT Shadow API
-    ↓
-API verifies webhook signature
-    ↓
-API processes event idempotently
-    ↓
-API creates/updates subscription
-    ↓
-LicenseService activates/updates licence
-    ↓
-Extension sees active licence on next bootstrap/refresh
-```
-
-Important:
-
-> Never activate a licence merely because the browser visits a `success_url`.
-
-The payment provider webhook is the authoritative payment event.
-
----
-
-# 21. Billing webhook handling
-
-Webhook endpoint example:
+Next major runtime endpoint:
 
 ```http
-POST /billing/webhook/stripe
-```
-
-Requirements:
-
-```text
-verify provider signature
-preserve original request body if required by provider
-deduplicate events
-process idempotently
-record event result
-return successful acknowledgement when processed
-```
-
-Possible `payment_events` table:
-
-```text
-payment_events
---------------
-id UUID PK
-provider
-provider_event_id UNIQUE
-event_type
-payload_hash
-received_at
-processed_at
-processing_status
-error_message nullable
-```
-
-The unique `provider_event_id` prevents duplicate processing.
-
----
-
-# 22. Billing should call the licence domain
-
-Do not scatter payment logic across `LicenseService`.
-
-Instead:
-
-```text
-Stripe webhook
-    ↓
-BillingService
-    ↓
-SubscriptionService
-    ↓
-LicenseService
-```
-
-Example:
-
-```text
-subscription ACTIVE
-→ ensure licence ACTIVE
-
-subscription CANCELED at period end
-→ keep licence active until paidThrough date
-
-payment failed
-→ apply chosen grace/suspension policy
-
-refund/revocation
-→ update licence according to policy
-```
-
-The licence module remains provider-independent.
-
----
-
-# 23. Plan/subscription model
-
-Likely future model:
-
-```text
-plans
------
-id
-code
-name
-billing_period
-price_reference
-max_devices
-enabled
-```
-
-And:
-
-```text
-subscriptions
--------------
-id
-user_id
-provider
-provider_customer_id
-provider_subscription_id
-plan_code
-status
-current_period_start
-current_period_end
-cancel_at_period_end
-created_at
-updated_at
-```
-
-Exact schema should wait until the billing provider/business rules are chosen.
-
-Do not over-design billing yet.
-
----
-
-# 24. API boundaries
-
-Recommended controller boundaries:
-
-```text
-/auth/**
-    public login/register/refresh/logout
-
-/api/bootstrap
-    authenticated extension bootstrap
-
-/api/me
-    account info
-
-/api/license
-    licence state
-
-/api/devices/**
-    device management
-
-/api/releases/**
-    release/version metadata
-
-/billing/**
-    checkout endpoints for authenticated users
-
-/billing/webhook/**
-    provider-signed webhook endpoints
-```
-
-Admin endpoints, if needed later, should be separately authorized.
-
----
-
-# 25. Error model
-
-Use one consistent API error structure.
-
-Example:
-
-```json
-{
-  "code": "LICENSE_EXPIRED",
-  "message": "License is not active.",
-  "requestId": "..."
-}
-```
-
-Potential codes:
-
-```text
-AUTH_INVALID_CREDENTIALS
-AUTH_TOKEN_EXPIRED
-AUTH_SESSION_REVOKED
-LICENSE_REQUIRED
-LICENSE_EXPIRED
-DEVICE_LIMIT_REACHED
-DEVICE_REVOKED
-CLIENT_UPDATE_REQUIRED
-BRIDGE_UNAVAILABLE
-BRIDGE_INCOMPATIBLE
-BILLING_CHECKOUT_FAILED
-```
-
-The extension should react to machine-readable `code`, not fragile message strings.
-
----
-
-# 26. Observability
-
-At minimum:
-
-```text
-structured logs
-request IDs
-health endpoint
-basic metrics later
-```
-
-Spring Boot Actuator can provide:
-
-```text
-/actuator/health
-```
-
-Do not log:
-
-- passwords;
-- raw refresh tokens;
-- access tokens;
-- private keys;
-- payment secrets.
-
-Avoid logging full sensitive bridge payloads in production.
-
----
-
-# 27. Secrets/configuration
-
-Secrets belong in environment variables or a proper secrets mechanism.
-
-Examples:
-
-```text
-DATABASE_URL
-JWT_SIGNING_KEY / signing material
-BRIDGE_PRIVATE_KEY
-STRIPE_SECRET_KEY
-STRIPE_WEBHOOK_SECRET
-```
-
-Never commit production secrets.
-
-Prefer separate configuration for:
-
-```text
-local
-test
-production
-```
-
----
-
-# 28. Local development
-
-Recommended local stack:
-
-```text
-Spring Boot app
-PostgreSQL in Docker Compose
-Liquibase on startup
-```
-
-Example workflow:
-
-```text
-docker compose up postgres
-./mvnw spring-boot:run
-```
-
-Integration tests use:
-
-```text
-Testcontainers
-→ temporary PostgreSQL container
-→ Liquibase migrations
-→ Hibernate schema validation
-```
-
-Docker must be available for integration tests, but the developer's normal local PostgreSQL container does not need to be running.
-
----
-
-# 28.1 Current backend implementation checkpoint
-
-Current practical state:
-
-```text
-Foundation
-✓ Spring Boot application boots
-✓ PostgreSQL local development setup
-✓ Docker Compose
-✓ Liquibase enabled
-✓ initial schema designed/applied
-✓ Hibernate configured with ddl-auto=validate
-
-Users/auth
-✓ User JPA entity
-✓ UserRepository extends JpaRepository<User, UUID>
-✓ RegisterRequest validation DTO
-✓ RegisterResponse DTO
-✓ AuthService register flow
-✓ email normalization
-✓ duplicate-email domain exception
-✓ BCrypt PasswordEncoder bean
-✓ minimal SecurityConfig
-✓ POST /auth/register
-✓ global API exception handling
-
-Testing
-✓ unit test layer
-✓ component test layer
-✓ integration test layer
-✓ JUnit tags: unit / component / integration
-✓ MockMvc component tests
-✓ Testcontainers PostgreSQL integration test
-```
-
-Package-by-domain remains the rule. `user`, `auth`, `security`, `license`, etc. are logical modules implemented as Java packages inside the same Maven/Spring Boot application, not separate Maven modules.
-
-Current application package shape:
-
-```text
-com.futshadow.api
-├── user/
-│   ├── User.java
-│   └── UserRepository.java
-├── auth/
-│   ├── AuthController.java
-│   ├── AuthService.java
-│   ├── dto/
-│   │   ├── RegisterRequest.java
-│   │   └── RegisterResponse.java
-│   └── exception/
-│       └── EmailAlreadyExistsException.java
-├── security/
-│   └── SecurityConfig.java
-└── common/
-    └── ApiExceptionHandler.java
-```
-
-Current test package shape:
-
-```text
-src/test/java/com/futshadow/api/
-├── unit/
-│   └── auth/
-├── component/
-│   └── auth/
-└── integration/
-    └── auth/
-        └── RegisterIT.java
-```
-
-Avoid adding nested `controller/`, `service/`, `repository/` packages inside each production domain until the domain actually becomes large enough to benefit from them.
-
-Immediate next implementation step:
-
-```text
-POST /auth/login
-→ login unit tests
-→ login component tests
-→ LoginIT
-→ JWT
-```
-
----
-
-
-# 29. Testing strategy
-
-Keep the three main automated test levels explicitly separated.
-
-## Unit tests
-
-Location:
-
-```text
-src/test/java/com/futshadow/api/unit/
-```
-
-Convention:
-
-```java
-@Tag("unit")
+GET /api/bootstrap
+Authorization: Bearer <access JWT>
 ```
 
 Purpose:
 
 ```text
-one class / rule in isolation
-dependencies mocked
-no Spring application context
-no PostgreSQL
-no Docker
+give the extension everything needed before Start
 ```
 
-Primary targets:
+Initial checks:
 
 ```text
-AuthService
-LicenseService
-SessionService
-RefreshTokenService
-JwtService
-claim policy
-version policy
+authenticated user
+license state
+client version
+later device/session policy
+bridge compatibility
 ```
 
-## Component tests
-
-Location:
+Initial response can carry:
 
 ```text
-src/test/java/com/futshadow/api/component/
+user/account state
+license state
+feature flags
+client version policy
+bridge/bootstrap metadata
 ```
 
-Convention:
+After bootstrap, the bot's trading loop stays local.
 
-```java
-@Tag("component")
-@WebMvcTest(...)
+---
+
+# 16. Database / Liquibase
+
+Liquibase owns schema:
+
+```properties
+spring.jpa.hibernate.ddl-auto=validate
+spring.liquibase.enabled=true
 ```
 
-Use:
+JPA annotations describe mapping but do not replace Liquibase constraints.
+
+Applied migrations are immutable once a DB must be preserved.
+
+Current local development can still rewrite the initial migration only when the developer intentionally drops/recreates the local DB.
+
+Native PostgreSQL enums are mapped using Hibernate `NAMED_ENUM`.
+
+---
+
+# 17. Error/status conventions
+
+Typical:
 
 ```text
-MockMvc
-real Spring MVC routing
-real JSON binding
-real Bean Validation
-real controller
-real ApiExceptionHandler
-real relevant SecurityFilterChain
-mocked service dependency
+register success → 201
+login success → 200
+refresh success → 200
+logout success → 204
+
+missing/invalid JWT → 401
+authenticated but forbidden role → 403
+invalid refresh token/session → 401
+duplicate resource/business conflict → 409 where appropriate
+validation failure → 400
 ```
 
-Component tests must not require PostgreSQL.
+Prefer stable machine-readable API error codes for extension logic.
 
-Typical auth assertions:
+---
+
+# 18. Testing
+
+Test levels:
 
 ```text
-valid register → 201
-short password → 400
-invalid email → 400
-duplicate email → 409
-/auth/** remains publicly accessible
+unit
+component
+integration
 ```
 
-## Integration tests
+Integration uses PostgreSQL Testcontainers and must not depend on local Postgres.
 
-Location:
+Testing is temporarily de-prioritized for development speed, but before production prioritize:
 
 ```text
-src/test/java/com/futshadow/api/integration/
-```
-
-Naming:
-
-```text
-*IT.java
-```
-
-Convention:
-
-```java
-@Tag("integration")
-@Testcontainers
-@SpringBootTest
-@AutoConfigureMockMvc
-```
-
-PostgreSQL is provided by Testcontainers:
-
-```java
-@Container
-@ServiceConnection
-static final PostgreSQLContainer postgres =
-        new PostgreSQLContainer("postgres:17");
-```
-
-Integration tests exercise real application layers:
-
-```text
-MockMvc
-→ Spring Security
-→ Controller
-→ Service
-→ PasswordEncoder / domain dependencies
-→ Repository
-→ Hibernate
-→ Liquibase
-→ PostgreSQL
-```
-
-They require Docker, but must not depend on the developer's local PostgreSQL instance.
-
-Priority integration flows:
-
-```text
-register
-login
-JWT authentication
-refresh-token rotation
-logout/revocation
-licence claiming
+admin authorization
+LicenseService rules
+SINGLE_USE uniqueness
+manual grant
+active license lookup
 bootstrap
-Liquibase migrations
-JPA repositories
-webhook idempotency
-```
-
-## Test execution
-
-Current convention:
-
-```text
-./mvnw test
-→ normal *Test suite (unit + component)
-
-./mvnw test -Dgroups=unit
-→ unit only
-
-./mvnw test -Dgroups=component
-→ component only
-
-./mvnw test -Dtest=*IT -Dgroups=integration
-→ integration tests
-```
-
-Use `mvnw.cmd` on Windows.
-
-Maven Failsafe may be introduced later so that:
-
-```text
-mvn test
-→ unit + component
-
-mvn verify
-→ unit + component + integration
-```
-
-## Security tests
-
-Security behavior should be tested at component or integration level rather than as a disconnected category.
-
-Verify progressively:
-
-```text
-public auth routes remain public
-protected routes require JWT
-invalid/expired JWT fails
-revoked sessions fail
-refresh-token reuse fails
-wrong role/permission fails when roles are introduced
-webhook signature failure is rejected
-device limit/revocation policy works
+refresh replay/races
+billing webhook verification/idempotency
 ```
 
 ---
 
+# 19. Current implementation checkpoint
 
-# 30. Initial implementation phases
-
-Recommended order:
-
-## Phase 1 — foundation
+Completed/functional enough:
 
 ```text
-Spring Boot project
-PostgreSQL
-Liquibase
-Docker Compose
-health endpoint
-```
-
-## Phase 2 — users/auth
-
-```text
-users
-register
-login
-password hashing
-JWT access tokens
-```
-
-## Phase 3 — sessions
-
-```text
+Spring Boot/Postgres/Liquibase foundation
+register/login
+BCrypt
+JWT issue/validation
+/api/me
+role claim + @PreAuthorize
 sessions
-opaque refresh tokens
-refresh rotation
-logout/revocation
+refresh-token creation/hash/rotation
+logout/session refresh revocation
+EA persona foundations
+LicenseType entity/repository/service direction
+LicenseTemplate entity/repository/service direction
+licensing schema foundations
 ```
 
-## Phase 4 — licensing
+Current work:
 
 ```text
-licenses
-licence validation
-/api/license
+LicenseService
+manual license grant
+active-license lookup
+optional issue-source audit fields
 ```
 
-Initially, licences may be manually created in DB/admin tooling.
-
-## Phase 5 — bootstrap
+Next:
 
 ```text
 /api/bootstrap
-version checks
-feature flags
 ```
 
-## Phase 6 — bridge
+Then:
 
 ```text
-bridge_versions
-signed payload
-bridge selection
-bootstrap integration
-```
-
-## Phase 7 — extension integration
-
-```text
-extension login
-token refresh
-bootstrap
-bridge resolution
-```
-
-## Phase 8 — devices
-
-```text
-device registration
-device limits
-optional keypair binding
-```
-
-## Phase 9 — releases/config
-
-```text
-release metadata
-minimum version policy
-feature flags
-```
-
-## Phase 10 — billing
-
-Once product/payment decisions are clearer:
-
-```text
-checkout session
-billing customer
-subscription
-provider webhook
-idempotency
-LicenseService integration
+bridge signing/delivery
+extension connected integration
+devices/release/config hardening
+billing
 ```
 
 ---
 
-# 31. Important design decisions
+# 20. Non-goals for v1
 
-Unless deliberately changed later:
-
-```text
-Backend style:
-modular monolith
-
-Language:
-Java
-
-Framework:
-Spring Boot
-
-Security:
-Spring Security
-
-Database:
-PostgreSQL
-
-Migrations:
-Liquibase
-
-Persistence:
-Spring Data JPA / Hibernate
-
-Authentication:
-short JWT access token
-+
-opaque rotating refresh token
-
-Licensing:
-own domain, independent of payment provider
-
-Billing:
-future module, provider webhooks update licence state
-
-Bridge:
-authenticated + versioned + signed
-optionally encrypted
-
-Runtime:
-API only used before/around bootstrap
-never in search → bid hot path
-```
-
----
-
-# 32. Non-goals for v1
-
-Do not spend time yet on:
+Do not spend time now on:
 
 ```text
 microservices
 Kafka
 Kubernetes
-Redis
+Redis without demonstrated need
+dedicated OAuth server
 complex RBAC
-multi-region deployment
-high-scale distributed locking
-payment abstraction for five providers
+instant JWT blacklist
+multi-provider billing abstraction
 full admin dashboard
-perfect anti-reverse-engineering
+distributed locking
 ```
 
-Build the smallest clean backend that supports the extension correctly.
-
----
-
-# 33. Hosting direction
-
-The application should be container-friendly.
-
-Conceptual deployment:
-
-```text
-Dockerized Spring Boot API
-        │
-        ├── PostgreSQL
-        └── optional object storage
-```
-
-For early development/beta, low-cost hosting is sufficient.
-
-The exact hosting provider is not a core architectural dependency.
-
----
-
-# 34. Relationship to the protection architecture
-
-A separate protection handoff describes the extension bridge approach.
-
-The relevant backend responsibilities are:
-
-```text
-authenticate user
-validate licence
-validate version/device
-select compatible bridge
-sign/encrypt bridge
-return bootstrap payload
-```
-
-Once bootstrap completes:
-
-> The backend leaves the critical execution path.
-
-This must remain true.
-
----
-
-# 35. Guiding principles
-
-When adding a feature, ask:
-
-```text
-Does this belong to:
-identity?
-licensing?
-device/session?
-bridge/config?
-release policy?
-billing?
-```
-
-Keep these domains distinct.
-
-Especially:
-
-```text
-Payment != License
-```
-
-A payment event may cause a licence change, but payment-provider concepts must not become the licence model itself.
-
-Similarly:
-
-```text
-Authentication != License
-```
-
-A valid account/session may exist while the licence is expired.
-
----
-
-# 36. Current recommendation
-
-Build this first:
-
-```text
-Spring Boot modular monolith
-
-Modules:
-auth
-user
-session
-license
-device
-bridge
-config
-release
-billing (skeleton/future)
-
-PostgreSQL
-Liquibase
-Spring Security
-JWT access tokens
-opaque rotating refresh tokens
-```
-
-Billing should be anticipated in the domain model now, but implemented later when the purchase/subscription flow is chosen.
-
-This is the current backend architecture another AI/agent should preserve unless new requirements justify a change.
+Build the smallest clean system that enforces auth/licensing correctly and keeps the EA hot path local.
