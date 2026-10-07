@@ -1,6 +1,7 @@
 package com.futshadow.api.ea_persona;
 
 import com.futshadow.api.ea_persona.exception.EaPersonaAlreadyLinkedException;
+import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
@@ -15,6 +16,7 @@ public class EaPersonaService {
         this.eaPersonaRepository = eaPersonaRepository;
     }
 
+    @Transactional
     public EaPersona getOrCreate(
             final UUID userUid,
             final long eaPersonaId,

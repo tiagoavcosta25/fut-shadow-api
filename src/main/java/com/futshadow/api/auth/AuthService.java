@@ -43,6 +43,7 @@ public class AuthService {
         this.refreshTokenService = refreshTokenService;
     }
 
+    @Transactional
     public User register(final RegisterRequest request) {
         final String email = normalizeEmail(request.email());
 

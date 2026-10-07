@@ -5,6 +5,12 @@ Table users {
   uid UUID [primary key]
   email varchar(320) [not null, unique]
   password_hash varchar(255) [not null]
+  role user_role [not null]
+}
+
+enum user_role  {
+  USER
+  ADMIN
 }
 
 Table user_metadata {
@@ -28,7 +34,8 @@ Table licenses {
 Table license_types {
   uid UUID [primary key]
   code varchar(55) [unique, not null]
-  claim_policy claim_policy  [not null]
+  claim_policy claim_policy [not null]
+  created_by UUID [not null]
   created_at timestamptz [not null]
 }
 
@@ -36,6 +43,7 @@ Table license_templates {
   uid UUID [primary key]
   code varchar(55) [unique, not null]
   license_type_uid UUID [not null]
+  created_by UUID [not null]
   valid_from timestamptz [not null]
   expires_at timestamptz [not null]
   created_at timestamptz [not null]
@@ -101,6 +109,10 @@ Table refresh_tokens {
 }
 
 Ref user_user_metadata: user_metadata.user_uid - users.uid [delete: cascade]
+
+Ref license_type_user: license_types.created_by > users.uid [delete: restrict]
+
+Ref license_template_user: license_templates.created_by > users.uid [delete: restrict]
 
 Ref license_user: licenses.user_uid > users.uid [delete: restrict]
 

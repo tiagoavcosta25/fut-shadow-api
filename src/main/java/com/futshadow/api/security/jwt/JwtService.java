@@ -27,6 +27,7 @@ public class JwtService {
                 .issuer(jwtProperties.issuer())
                 .subject(user.getUid().toString())
                 .claim("sid", session.getUid().toString())
+                .claim("role", user.getRole().toString())
                 .issuedAt(now)
                 .expiresAt(now.plus(jwtProperties.accessTokenExpiration()))
                 .build();

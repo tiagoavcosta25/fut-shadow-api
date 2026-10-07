@@ -3,6 +3,15 @@
 
 databaseChangeLog:
   - changeSet:
+      id: create-user-role-enum
+      author: tiagoavcosta25@gmail.com
+      changes:
+        - sql:
+            sql: >
+              CREATE TYPE user_role AS ENUM ('USER', 'ADMIN');
+
+
+  - changeSet:
       id: create-users
       author: tiagoavcosta25@gmail.com
       changes:
@@ -28,6 +37,12 @@ databaseChangeLog:
               - column:
                   name: password_hash
                   type: varchar(255)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: role
+                  type: user_role
                   constraints:
                     nullable: false
 
@@ -104,10 +119,24 @@ databaseChangeLog:
                     nullable: false
 
               - column:
+                  name: created_by
+                  type: UUID
+                  constraints:
+                    nullable: false
+
+              - column:
                   name: created_at
                   type: timestamptz
                   constraints:
                     nullable: false
+
+        - addForeignKeyConstraint:
+            constraintName: fk_license_type_user
+            baseTableName: license_types
+            baseColumnNames: created_by
+            referencedTableName: users
+            referencedColumnNames: uid
+            onDelete: RESTRICT
 
   - changeSet:
       id: create-license-templates
@@ -139,6 +168,12 @@ databaseChangeLog:
                     nullable: false
 
               - column:
+                  name: created_by
+                  type: UUID
+                  constraints:
+                    nullable: false
+
+              - column:
                   name: valid_from
                   type: timestamptz
                   constraints:
@@ -161,6 +196,14 @@ databaseChangeLog:
             baseTableName: license_templates
             baseColumnNames: license_type_uid
             referencedTableName: license_types
+            referencedColumnNames: uid
+            onDelete: RESTRICT
+
+        - addForeignKeyConstraint:
+            constraintName: fk_license_template_user
+            baseTableName: license_templates
+            baseColumnNames: created_by
+            referencedTableName: users
             referencedColumnNames: uid
             onDelete: RESTRICT
 

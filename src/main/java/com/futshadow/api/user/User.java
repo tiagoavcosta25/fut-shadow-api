@@ -2,6 +2,8 @@ package com.futshadow.api.user;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.util.UUID;
 
@@ -19,11 +21,17 @@ public class User {
     @Column(name = "password_hash", length = 255, nullable = false)
     private String passwordHash;
 
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(name = "role", nullable = false, columnDefinition = "user_role")
+    private UserRole role;
+
     protected User() {}
 
     public User(@NotNull final String email, @NotNull final String passwordHash) {
         this.email = email;
         this.passwordHash = passwordHash;
+        this.role = UserRole.USER;
     }
 
     public UUID getUid() {
@@ -40,6 +48,10 @@ public class User {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public UserRole getRole() {
+        return this.role;
     }
 
     @Override

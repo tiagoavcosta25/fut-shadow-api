@@ -1,6 +1,6 @@
 package com.futshadow.api.user;
 
-import com.futshadow.api.common.exception.ResourceNotFoundException;
+import com.futshadow.api.user.exception.UserNotFoundException;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -17,6 +17,10 @@ public class UserService {
     public User findByUid(final UUID uid) {
         return userRepository
                 .findById(uid)
-                .orElseThrow(ResourceNotFoundException::new);
+                .orElseThrow(UserNotFoundException::new);
+    }
+
+    public boolean existsByUid(final UUID uid) {
+        return userRepository.existsById(uid);
     }
 }
