@@ -108,6 +108,28 @@ Table refresh_tokens {
   }
 }
 
+Table payments {
+    uid UUID [primary key]
+    user_uid UUID [not null]
+    provider varchar(32) [not null]
+    external_transaction_id varchar(128) [unique]
+    license_template_uid UUID [not null]
+    status payment_status [not null]
+    created_at timestamptz [not null]
+    paid_at timestamptz
+
+      checks {
+        `paid_at is NULL OR paid_at >= created_at` [name: 'chk_payment_paid_at']
+      }
+}
+
+enum payment_status {
+    PENDING
+    PAID
+    FAILED
+    REFUNDED
+}
+
 Ref user_user_metadata: user_metadata.user_uid - users.uid [delete: cascade]
 
 Ref license_type_user: license_types.created_by > users.uid [delete: restrict]
@@ -131,3 +153,7 @@ Ref sessions_user: sessions.user_uid > users.uid [delete: cascade]
 Ref refresh_token_session: refresh_tokens.session_uid > sessions.uid [delete: cascade]
 
 Ref refresh_token_replacement: refresh_tokens.replaced_by_uid >? refresh_tokens.uid
+
+Ref payments_user: payments.user_uid > users.uid [delete: restrict]
+
+Ref payments_license_template: payments.license_template_uid > license_templates.uid [delete: restrict]

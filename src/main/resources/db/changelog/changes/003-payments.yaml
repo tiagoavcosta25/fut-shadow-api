@@ -1,0 +1,89 @@
+## Liquibase
+## https://docs.liquibase.com/oss/user-guide-4-33/yaml-changelog-example
+
+databaseChangeLog:
+  - changeSet:
+      id: create-payment-status-enum
+      author: tiagoavcosta25@gmail.com
+      changes:
+        - sql:
+            sql: >
+              CREATE TYPE payment_status AS ENUM ('PENDING', 'PAID', 'FAILED', 'REFUNDED');
+
+  - changeSet:
+      id: create-payments
+      author: tiagoavcosta25@gmail.com
+      changes:
+        - createTable:
+            tableName: payments
+            columns:
+              - column:
+                  name: uid
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_payments
+                    nullable: false
+
+              - column:
+                  name: user_uid
+                  type: uuid
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: provider
+                  type: varchar(32)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: external_transaction_id
+                  type: varchar(128)
+                  constraints:
+                    unique: true
+                    uniqueConstraintName: uq_payments_external_transaction_id
+
+              - column:
+                  name: license_template_uid
+                  type: uuid
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: status
+                  type: payment_status
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: created_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: paid_at
+                  type: timestamptz
+
+        - addForeignKeyConstraint:
+            constraintName: fk_payments_user
+            baseTableName: payments
+            baseColumnNames: user_uid
+            referencedTableName: users
+            referencedColumnNames: uid
+            onDelete: RESTRICT
+
+        - addForeignKeyConstraint:
+            constraintName: fk_payments_license_template
+            baseTableName: payments
+            baseColumnNames: license_template_uid
+            referencedTableName: license_templates
+            referencedColumnNames: uid
+            onDelete: RESTRICT
+
+        - sql:
+            sql: >
+              ALTER TABLE payments
+              ADD CONSTRAINT chk_payment_paid_at
+              CHECK (paid_at IS NULL OR paid_at >= created_at)
