@@ -2,8 +2,9 @@ package com.futshadow.api.user_license_claim;
 
 import com.futshadow.api.license_template.LicenseTemplate;
 import jakarta.persistence.*;
+import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.Persistable;
 
-import java.io.Serializable;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -11,7 +12,7 @@ import static java.util.Objects.requireNonNull;
 
 @Entity
 @Table(name = "user_license_claims")
-public class UserLicenseClaim implements Serializable {
+public class UserLicenseClaim implements Persistable<UserLicenseClaimId> {
 
     @EmbeddedId
     private UserLicenseClaimId id;
@@ -24,13 +25,16 @@ public class UserLicenseClaim implements Serializable {
     @Column(name = "claimed_at", nullable = false)
     private Instant claimedAt;
 
+    @Transient
+    private boolean isNew = true;
+
     protected UserLicenseClaim() {}
 
     public UserLicenseClaim(
             final UUID userUid,
             final LicenseTemplate licenseTemplate
     ) {
-        this.licenseTemplate = licenseTemplate;
+        this.licenseTemplate = requireNonNull(licenseTemplate);
 
         this.id = new UserLicenseClaimId(
                 requireNonNull(userUid),
@@ -38,5 +42,21 @@ public class UserLicenseClaim implements Serializable {
         );
 
         this.claimedAt = Instant.now();
+    }
+
+    @Override
+    public @Nullable UserLicenseClaimId getId() {
+        return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        this.isNew = false;
     }
 }

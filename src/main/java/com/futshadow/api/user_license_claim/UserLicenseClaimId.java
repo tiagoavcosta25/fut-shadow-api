@@ -3,13 +3,14 @@ package com.futshadow.api.user_license_claim;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
+import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
 
 import static java.util.Objects.requireNonNull;
 
 @Embeddable
-public class UserLicenseClaimId {
+public class UserLicenseClaimId implements Serializable {
 
     @Column(name = "user_uid")
     private UUID userUid;
