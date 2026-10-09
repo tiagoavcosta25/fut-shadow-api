@@ -80,65 +80,6 @@ databaseChangeLog:
             onDelete: CASCADE
 
   - changeSet:
-      id: create-claim-policy-enum
-      author: tiagoavcosta25@gmail.com
-      changes:
-        - sql:
-            sql: >
-              CREATE TYPE claim_policy AS ENUM ('SINGLE_USE', 'REUSABLE');
-
-
-
-  - changeSet:
-      id: create-license-types
-      author: tiagoavcosta25@gmail.com
-      changes:
-        - createTable:
-            tableName: license_types
-            columns:
-              - column:
-                  name: uid
-                  type: uuid
-                  constraints:
-                    primaryKey: true
-                    primaryKeyName: pk_license_types
-                    nullable: false
-
-              - column:
-                  name: code
-                  type: varchar(55)
-                  constraints:
-                    unique: true
-                    uniqueConstraintName: uq_license_types_code
-                    nullable: false
-
-              - column:
-                  name: claim_policy
-                  type: claim_policy
-                  constraints:
-                    nullable: false
-
-              - column:
-                  name: created_by
-                  type: UUID
-                  constraints:
-                    nullable: false
-
-              - column:
-                  name: created_at
-                  type: timestamptz
-                  constraints:
-                    nullable: false
-
-        - addForeignKeyConstraint:
-            constraintName: fk_license_type_user
-            baseTableName: license_types
-            baseColumnNames: created_by
-            referencedTableName: users
-            referencedColumnNames: uid
-            onDelete: RESTRICT
-
-  - changeSet:
       id: create-license-templates
       author: tiagoavcosta25@gmail.com
       changes:
@@ -159,12 +100,6 @@ databaseChangeLog:
                   constraints:
                     unique: true
                     uniqueConstraintName: uq_license_templates_code
-                    nullable: false
-
-              - column:
-                  name: license_type_uid
-                  type: uuid
-                  constraints:
                     nullable: false
 
               - column:
@@ -190,14 +125,6 @@ databaseChangeLog:
                   type: timestamptz
                   constraints:
                     nullable: false
-
-        - addForeignKeyConstraint:
-            constraintName: fk_license_templates_license_type
-            baseTableName: license_templates
-            baseColumnNames: license_type_uid
-            referencedTableName: license_types
-            referencedColumnNames: uid
-            onDelete: RESTRICT
 
         - addForeignKeyConstraint:
             constraintName: fk_license_template_user
@@ -291,7 +218,7 @@ databaseChangeLog:
                     nullable: false
 
               - column:
-                  name: license_type_uid
+                  name: license_template_uid
                   type: uuid
                   constraints:
                     nullable: false
@@ -304,7 +231,7 @@ databaseChangeLog:
 
         - addPrimaryKey:
             tableName: user_license_claims
-            columnNames: user_uid, license_type_uid
+            columnNames: user_uid, license_template_uid
             constraintName: pk_user_license_claims
 
         - addForeignKeyConstraint:
@@ -316,9 +243,9 @@ databaseChangeLog:
             onDelete: RESTRICT
 
         - addForeignKeyConstraint:
-            constraintName: fk_user_license_claims_license_type
+            constraintName: fk_user_license_claims_license_template
             baseTableName: user_license_claims
-            baseColumnNames: license_type_uid
-            referencedTableName: license_types
+            baseColumnNames: license_template_uid
+            referencedTableName: license_templates
             referencedColumnNames: uid
             onDelete: RESTRICT

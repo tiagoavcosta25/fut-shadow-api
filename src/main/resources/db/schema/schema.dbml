@@ -31,18 +31,9 @@ Table licenses {
   }
 }
 
-Table license_types {
-  uid UUID [primary key]
-  code varchar(55) [unique, not null]
-  claim_policy claim_policy [not null]
-  created_by UUID [not null]
-  created_at timestamptz [not null]
-}
-
 Table license_templates {
   uid UUID [primary key]
   code varchar(55) [unique, not null]
-  license_type_uid UUID [not null]
   created_by UUID [not null]
   valid_from timestamptz [not null]
   expires_at timestamptz [not null]
@@ -55,17 +46,12 @@ Table license_templates {
 
 Table user_license_claims {
   user_uid UUID [not null]
-  license_type_uid UUID [not null]
+  license_template_uid UUID [not null]
   claimed_at timestamptz [not null]
 
   indexes {
-    (user_uid, license_type_uid) [pk]
+    (user_uid, license_template_uid) [pk]
   }
-}
-
-enum claim_policy  {
-  SINGLE_USE
-  REUSABLE
 }
 
 Table ea_personas {
@@ -132,19 +118,15 @@ enum payment_status {
 
 Ref user_user_metadata: user_metadata.user_uid - users.uid [delete: cascade]
 
-Ref license_type_user: license_types.created_by > users.uid [delete: restrict]
-
 Ref license_template_user: license_templates.created_by > users.uid [delete: restrict]
 
 Ref license_user: licenses.user_uid > users.uid [delete: restrict]
 
 Ref license_license_template: licenses.license_template_uid > license_templates.uid  [delete: restrict]
 
-Ref license_template_type: license_templates.license_type_uid > license_types.uid  [delete: restrict]
-
 Ref claim_user: user_license_claims.user_uid > users.uid  [delete: restrict]
 
-Ref claim_license_type: user_license_claims.license_type_uid > license_types.uid  [delete: restrict]
+Ref claim_license_template: user_license_claims.license_template_uid > license_templates.uid  [delete: restrict]
 
 Ref ea_persona_user: ea_personas.user_uid > users.uid [delete: cascade]
 
