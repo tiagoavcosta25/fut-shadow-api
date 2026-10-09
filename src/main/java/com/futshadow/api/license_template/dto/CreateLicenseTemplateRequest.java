@@ -12,10 +12,6 @@ public record CreateLicenseTemplateRequest(
         String code,
 
         @NotNull
-        @Size(max = 55)
-        String licenseTypeCode,
-
-        @NotNull
         Instant validFrom,
 
         @NotNull

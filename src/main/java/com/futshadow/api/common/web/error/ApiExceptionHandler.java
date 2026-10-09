@@ -1,6 +1,7 @@
 package com.futshadow.api.common.web.error;
 
 import com.futshadow.api.common.exception.CodedException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -14,7 +15,7 @@ import java.util.Map;
 public class ApiExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<?> handleValidation(
+    public ResponseEntity<?> handleValidationException(
         final MethodArgumentNotValidException ex
     ) {
         final Map<String, String> errors = new HashMap<>();
@@ -33,6 +34,17 @@ public class ApiExceptionHandler {
                 .body(Map.of(
                         "code", "VALIDATION_FAILED",
                         "errors", errors
+                ));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<?> handleDataIntegrityViolationException(
+            final DataIntegrityViolationException ex
+    ) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(Map.of(
+                        "code", "DATA_INTEGRITY_EXCEPTION"
                 ));
     }
 

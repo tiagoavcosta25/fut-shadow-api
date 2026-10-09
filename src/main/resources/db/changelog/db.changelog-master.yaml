@@ -10,3 +10,7 @@ databaseChangeLog:
   - include:
       file: changes/003-sessions-refresh-tokens.yaml
       relativeToChangelogFile: true
+
+  - include:
+      file: changes/004-payments.yaml
+      relativeToChangelogFile: true
