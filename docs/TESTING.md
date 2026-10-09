@@ -202,14 +202,14 @@ composite claim PK enforces uniqueness
 native PostgreSQL enums map correctly
 manual ADMIN grant persists license
 created_by points to authenticated admin
-issue_source/issued_by persisted correctly if added
+license issuance persistence remains correct
 ```
 
 Concurrency-sensitive uniqueness should ultimately be backed by DB constraints, not only `exists(...)` checks.
 
 ---
 
-## Billing test priorities — later
+## Billing test priorities — when billing tests resume
 
 When billing exists:
 
@@ -218,7 +218,7 @@ invalid webhook signature rejected
 same external event twice issues one license only
 payment maps to correct internal template
 browser success redirect alone never activates license
-PAYMENT license source is recorded
+verified payment issues the expected license
 ```
 
 Webhook idempotency is a high-priority integration test because providers may redeliver events.

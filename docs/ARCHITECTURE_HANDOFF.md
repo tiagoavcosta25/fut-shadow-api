@@ -79,10 +79,15 @@ com.futshadow.api/
 └── ...
 ```
 
-Later:
+Current/new domain:
 
 ```text
 billing/
+```
+
+Later:
+
+```text
 bootstrap/config/
 bridge/
 device/
@@ -499,50 +504,22 @@ now >= expires_at
 
 Do not store duplicated `ACTIVE`/`EXPIRED`.
 
-### Recommended next audit addition
+### License issuance audit — deferred
 
-While schema resets are still cheap:
+The license issuer/audit redesign is intentionally deferred.
 
-```text
-issue_source
-→ MANUAL_ADMIN | PAYMENT | SELF_CLAIM | SYSTEM
-
-issued_by_user_uid UUID NULL
-```
-
-Semantics:
+Current `licenses` remains:
 
 ```text
-manual admin grant
-→ MANUAL_ADMIN + admin UID
-
-payment
-→ PAYMENT + null human actor
-
-self claim
-→ SELF_CLAIM + claiming user UID
-
-system
-→ SYSTEM + null
+uid
+user_uid
+license_template_uid
+created_at
+revoked_at
 ```
 
-Provider-specific payment IDs stay in billing.
+Do not add `issue_source` / issuer fields just to unblock billing. Provider-specific payment identifiers stay in `billing/`.
 
-## `user_license_claims`
-
-```text
-user_uid UUID NOT NULL
-license_type_uid UUID NOT NULL
-claimed_at TIMESTAMPTZ NOT NULL
-
-PK (user_uid, license_type_uid)
-```
-
-Only used for `SINGLE_USE`.
-
-For `REUSABLE`, do not create a claim row.
-
-The composite PK gives the final concurrency-safe guarantee against duplicate single-use consumption.
 
 ---
 
@@ -604,38 +581,73 @@ Manual and billing flows must reuse the same domain operation.
 
 ---
 
-# 14. Billing — later
+# 14. Billing — current focus
 
-Keep billing separate:
+Paddle is the selected v1 provider. Keep billing separate from licensing:
 
 ```text
 billing/
-→ checkout/payment/provider logic
+→ checkout/payment/Paddle integration
 
 license/
 → license rules/state
 ```
 
-Flow:
+Current package direction:
 
 ```text
-user starts checkout
-→ backend/provider
-→ payment
-→ provider sends signed webhook
-→ verify provider signature
+billing/
+├── BillingService.java
+├── CheckoutController.java
+├── BillingWebhookController.java
+├── Payment.java
+├── PaymentRepository.java
+├── PaymentStatus.java
+├── dto/
+│   ├── CreateCheckoutRequest.java
+│   └── CreateCheckoutResponse.java
+└── paddle/
+    ├── PaddleClient.java
+    ├── PaddleProperties.java
+    └── PaddleWebhookVerifier.java
+```
+
+Do not keep generic `PaymentProviderClient` / `PaymentProviderWebhookVerifier` abstractions for v1. Introduce an interface only if a second provider creates a real need.
+
+Checkout use case:
+
+```text
+POST /api/billing/checkout
+→ userUid from JWT.sub
+→ resolve internal product
+→ resolve LicenseTemplate + configured Paddle pri_...
+→ create Payment PENDING
+→ create Paddle transaction with Payment.uid in custom_data
+→ receive Paddle txn_... + checkout URL
+→ persist external_transaction_id
+→ return paymentUid + checkoutUrl
+```
+
+`BillingService.createCheckout(...)` owns that full orchestration. It does not merely create the PENDING row.
+
+It must not mark the payment paid or issue a license. Payment confirmation remains webhook-driven:
+
+```text
+Paddle transaction.completed
+→ verify Paddle-Signature against raw body
 → idempotency check
-→ resolve user/product/template
-→ LicenseService issues PAYMENT license
+→ resolve Payment via correlation data / txn_...
+→ mark Payment PAID
+→ LicenseService issues license
 ```
 
 Webhook endpoint does not receive FUT Shadow ADMIN credentials.
 
-Spring Security may `permitAll()` the webhook route from user JWT auth, but the provider signature is mandatory.
+Spring Security may `permitAll()` `/api/billing/paddle/webhook` from user JWT auth, but Paddle signature verification is mandatory.
 
-Never activate a license because a browser reaches `success_url`.
+Never activate a license because a browser reaches a checkout success URL.
 
-Use a DB unique external event/payment identifier for webhook idempotency.
+Use a DB unique Paddle event ID for webhook idempotency, with `external_transaction_id` also unique on Payment.
 
 ---
 
@@ -768,25 +780,33 @@ licensing schema foundations
 Current work:
 
 ```text
-LicenseService
-manual license grant
-active-license lookup
-optional issue-source audit fields
+billing / Paddle sandbox integration
+Payment + PaymentStatus + PaymentRepository
+BillingService.createCheckout(...)
+PaddleClient
+POST /api/billing/checkout
+signed Paddle webhook after checkout creation works
 ```
 
-Next:
+Licensing/manual-grant work remains usable, but license-issuer audit redesign is intentionally deferred.
+
+Next billing milestone:
 
 ```text
-/api/bootstrap
+local Payment PENDING
+→ Paddle transaction creation
+→ persist txn_...
+→ return checkout URL
 ```
 
 Then:
 
 ```text
-bridge signing/delivery
-extension connected integration
-devices/release/config hardening
-billing
+Paddle-Signature verification
+transaction.completed
+webhook idempotency
+Payment PAID
+webhook → LicenseService
 ```
 
 ---
