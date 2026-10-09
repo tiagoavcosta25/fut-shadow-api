@@ -1,6 +1,6 @@
 package com.futshadow.api.user_license_claim;
 
-import com.futshadow.api.license_type.LicenseType;
+import com.futshadow.api.license_template.LicenseTemplate;
 import jakarta.persistence.*;
 
 import java.io.Serializable;
@@ -17,9 +17,9 @@ public class UserLicenseClaim implements Serializable {
     private UserLicenseClaimId id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @MapsId("licenseTypeUid")
-    @JoinColumn(name = "license_type_uid", nullable = false)
-    private LicenseType licenseType;
+    @MapsId("licenseTemplateUid")
+    @JoinColumn(name = "license_template_uid", nullable = false)
+    private LicenseTemplate licenseTemplate;
 
     @Column(name = "claimed_at", nullable = false)
     private Instant claimedAt;
@@ -28,13 +28,13 @@ public class UserLicenseClaim implements Serializable {
 
     public UserLicenseClaim(
             final UUID userUid,
-            final LicenseType licenseType
+            final LicenseTemplate licenseTemplate
     ) {
-        this.licenseType = licenseType;
+        this.licenseTemplate = licenseTemplate;
 
         this.id = new UserLicenseClaimId(
                 requireNonNull(userUid),
-                requireNonNull(licenseType.getUid())
+                requireNonNull(licenseTemplate.getUid())
         );
 
         this.claimedAt = Instant.now();

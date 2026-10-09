@@ -1,6 +1,5 @@
 package com.futshadow.api.license_template;
 
-import com.futshadow.api.license_type.LicenseType;
 import jakarta.persistence.*;
 
 import java.time.Instant;
@@ -19,10 +18,6 @@ public class LicenseTemplate {
     @Column(name = "code", length = 55, nullable = false, unique = true)
     private String code;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "license_type_uid", nullable = false)
-    private LicenseType licenseType;
-
     @Column(name = "created_by", nullable = false)
     private UUID createdBy;
 
@@ -39,13 +34,11 @@ public class LicenseTemplate {
 
     public LicenseTemplate(
             final String code,
-            final LicenseType licenseType,
             final UUID createdBy,
             final Instant validFrom,
             final Instant expiresAt
     ) {
         this.code = requireNonNull(code);
-        this.licenseType = requireNonNull(licenseType);
         this.createdBy = requireNonNull(createdBy);
         this.validFrom = requireNonNull(validFrom);
         this.expiresAt = requireNonNull(expiresAt);
@@ -65,10 +58,6 @@ public class LicenseTemplate {
 
     public String getCode() {
         return code;
-    }
-
-    public LicenseType getLicenseType() {
-        return licenseType;
     }
 
     public UUID getCreatedBy() {

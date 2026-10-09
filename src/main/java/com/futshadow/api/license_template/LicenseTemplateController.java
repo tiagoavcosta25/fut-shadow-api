@@ -31,7 +31,15 @@ public class LicenseTemplateController {
             @Valid @RequestBody final CreateLicenseTemplateRequest request
     ) {
         final UUID userUid = UUID.fromString(Objects.requireNonNull(jwt.getSubject()));
-        final CreateLicenseTemplateResponse response = licenseTemplateService.createLicenseTemplate(userUid, request);
+        final LicenseTemplate licenseTemplate = licenseTemplateService.createLicenseTemplate(userUid, request);
+
+        final CreateLicenseTemplateResponse response = new CreateLicenseTemplateResponse(
+                licenseTemplate.getUid(),
+                licenseTemplate.getCode(),
+                licenseTemplate.getValidFrom(),
+                licenseTemplate.getExpiresAt(),
+                licenseTemplate.getCreatedAt()
+        );
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)

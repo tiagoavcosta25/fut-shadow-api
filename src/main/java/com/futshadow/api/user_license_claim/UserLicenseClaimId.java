@@ -14,36 +14,36 @@ public class UserLicenseClaimId {
     @Column(name = "user_uid")
     private UUID userUid;
 
-    @Column(name = "license_type_uid")
-    private UUID licenseTypeUid;
+    @Column(name = "license_template_uid")
+    private UUID licenseTemplateUid;
 
     protected UserLicenseClaimId() {}
 
     public UserLicenseClaimId(
             final UUID userUid,
-            final UUID licenseTypeUid
+            final UUID licenseTemplateUid
     ) {
         this.userUid = requireNonNull(userUid);
-        this.licenseTypeUid = requireNonNull(licenseTypeUid);
+        this.licenseTemplateUid = requireNonNull(licenseTemplateUid);
     }
 
     @Override
     public boolean equals(Object o) {
         if (o == null || getClass() != o.getClass()) return false;
         UserLicenseClaimId that = (UserLicenseClaimId) o;
-        return Objects.equals(userUid, that.userUid) && Objects.equals(licenseTypeUid, that.licenseTypeUid);
+        return Objects.equals(userUid, that.userUid) && Objects.equals(licenseTemplateUid, that.licenseTemplateUid);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(userUid, licenseTypeUid);
+        return Objects.hash(userUid, licenseTemplateUid);
     }
 
     @Override
     public String toString() {
         return "UserLicenseClaimId{" +
                 "userUid=" + userUid +
-                ", licenseTypeUid=" + licenseTypeUid +
+                ", licenseTemplateUid=" + licenseTemplateUid +
                 '}';
     }
 }
