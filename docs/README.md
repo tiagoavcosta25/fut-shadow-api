@@ -47,4 +47,4 @@ Paddle Sandbox checkout
 
 The user has already confirmed that a manual Paddle Sandbox transaction/checkout works.
 
-The current coding conversation stopped while reviewing `PaddleHttpClientFactory`.
+The current coding conversation stopped while reviewing `PaddleHttpClientConfiguration`.

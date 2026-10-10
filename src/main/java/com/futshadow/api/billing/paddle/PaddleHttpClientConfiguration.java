@@ -6,15 +6,17 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 @Configuration
-public class PaddleHttpClientFactory extends HttpClientFactory {
+public class PaddleHttpClientConfiguration extends HttpClientFactory {
 
     private final HttpClientFactory httpClientFactory;
 
-    public PaddleHttpClientFactory(final HttpClientFactory httpClientFactory) {
+    public PaddleHttpClientConfiguration(final HttpClientFactory httpClientFactory) {
         this.httpClientFactory = httpClientFactory;
     }
 
@@ -32,10 +34,17 @@ public class PaddleHttpClientFactory extends HttpClientFactory {
                 .baseUrl(properties.baseUrl())
                 .requestFactory(new HttpComponentsClientHttpRequestFactory(httpClient))
                 .defaultHeader(
-                        "Authorization",
+                        HttpHeaders.AUTHORIZATION,
                         "Bearer" + properties.apiKey()
                 )
-                .defaultHeader("Paddle-Version", String.valueOf(properties.apiVersion()))
+                .defaultHeader(
+                        "Paddle-Version",
+                        String.valueOf(properties.apiVersion())
+                )
+                .defaultHeader(
+                        HttpHeaders.CONTENT_TYPE,
+                        MediaType.APPLICATION_JSON_VALUE
+                )
                 .build();
     }
 }

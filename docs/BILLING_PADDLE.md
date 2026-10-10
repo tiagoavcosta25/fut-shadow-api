@@ -600,7 +600,7 @@ may be `permitAll()` from FUT Shadow JWT auth, but must verify Paddle's signatur
 
 ## Immediate next step
 
-Finish `PaddleHttpClientFactory` first.
+Finish `PaddleHttpClientConfiguration` first.
 
 Then implement:
 

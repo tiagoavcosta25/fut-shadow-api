@@ -1,8 +1,7 @@
 package com.futshadow.api.billing.paddle;
 
-import com.futshadow.api.billing.dto.*;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
+import com.futshadow.api.billing.paddle.dto.*;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -15,24 +14,10 @@ import static java.util.Objects.requireNonNull;
 @Component
 public class PaddleClientImpl implements PaddleClient {
 
-    private final RestClient restClient;
+    private final RestClient paddleRestClient;
 
-    public PaddleClientImpl(
-            final RestClient.Builder restClientBuilder,
-            final PaddleProperties properties
-    ) {
-        this.restClient = restClientBuilder
-                .baseUrl(properties.baseUrl())
-                .defaultHeader(
-                        HttpHeaders.AUTHORIZATION,
-                        "Bearer " + properties.apiKey()
-                )
-                .defaultHeader(
-                        HttpHeaders.CONTENT_TYPE,
-                        MediaType.APPLICATION_JSON_VALUE
-                )
-                .defaultHeader("Paddle-Version", "1")
-                .build();
+    public PaddleClientImpl(@Qualifier("paddleRestClient") final RestClient paddleRestClient) {
+        this.paddleRestClient = paddleRestClient;
     }
 
     public CreatedTransaction createTransaction(
@@ -42,22 +27,13 @@ public class PaddleClientImpl implements PaddleClient {
         requireNonNull(paymentUid);
         requireNonNull(priceId);
 
-        final CreateTransactionRequest request =
-                new CreateTransactionRequest(
-                        List.of(
-                                new TransactionItem(
-                                        priceId,
-                                        1
-                                )
-                        ),
-                        Map.of(
-                                "fut_shadow_payment_uid",
-                                paymentUid.toString()
-                        )
-                );
+        final CreateTransactionRequest request = new CreateTransactionRequest(
+                List.of(new TransactionItem(priceId, 1)),
+                Map.of("fut_shadow_payment_uid", paymentUid.toString())
+        );
 
         final CreateTransactionResponse response =
-                restClient
+                paddleRestClient
                         .post()
                         .uri("/transactions")
                         .body(request)
@@ -72,16 +48,15 @@ public class PaddleClientImpl implements PaddleClient {
 
         final TransactionData transaction = response.data();
 
-        if (transaction.checkout() == null
-                || transaction.checkout().url() == null) {
+        if (transaction.id() == null || transaction.checkout() == null || transaction.checkout().checkoutUrl() == null) {
             throw new IllegalStateException(
-                    "Paddle transaction has no checkout URL"
+                    "Paddle returned an invalid transaction response"
             );
         }
 
         return new CreatedTransaction(
                 transaction.id(),
-                transaction.checkout().url()
+                transaction.checkout().checkoutUrl()
         );
     }
 }

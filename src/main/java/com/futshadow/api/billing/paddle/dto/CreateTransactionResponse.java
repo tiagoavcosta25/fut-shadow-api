@@ -1,4 +1,4 @@
-package com.futshadow.api.billing.dto;
+package com.futshadow.api.billing.paddle.dto;
 
 public record CreateTransactionResponse(
         TransactionData data

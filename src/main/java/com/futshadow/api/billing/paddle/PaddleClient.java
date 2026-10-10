@@ -1,6 +1,6 @@
 package com.futshadow.api.billing.paddle;
 
-import com.futshadow.api.billing.dto.CreatedTransaction;
+import com.futshadow.api.billing.paddle.dto.CreatedTransaction;
 
 import java.util.UUID;
 

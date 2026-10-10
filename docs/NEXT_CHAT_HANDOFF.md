@@ -198,7 +198,7 @@ billing/
     └── PaddleWebhookVerifier.java
 ```
 
-The user's latest `PaddleHttpClientFactory` imports something from:
+The user's latest `PaddleHttpClientConfiguration` imports something from:
 
 ```text
 com.futshadow.api.client.dto.HttpClientConfiguration
@@ -1226,7 +1226,7 @@ They prefer to implement it and have it reviewed.
 
 # 22. Next class after configuration
 
-After `PaddleHttpClientFactory` is clean:
+After `PaddleHttpClientConfiguration` is clean:
 
 ```text
 PaddleClient
@@ -1509,7 +1509,7 @@ LicenseService
 
 # 30. The next assistant's first response
 
-If the user resumes by showing the same `PaddleHttpClientFactory`, continue reviewing that code.
+If the user resumes by showing the same `PaddleHttpClientConfiguration`, continue reviewing that code.
 
 The most useful immediate answer should explain:
 

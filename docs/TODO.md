@@ -1,6 +1,6 @@
 # TODO — Current Work
 
-## Right now: finish `PaddleHttpClientFactory`
+## Right now: finish `PaddleHttpClientConfiguration`
 
 ```text
 [ ] `paddleHttpClient` bean = Apache `CloseableHttpClient`

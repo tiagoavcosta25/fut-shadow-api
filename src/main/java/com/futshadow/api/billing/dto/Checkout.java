@@ -1,4 +1,9 @@
 package com.futshadow.api.billing.dto;
 
-public record Checkout(String url) {
+import java.util.UUID;
+
+public record Checkout(
+        UUID paymentUid,
+        String checkoutUrl
+) {
 }
