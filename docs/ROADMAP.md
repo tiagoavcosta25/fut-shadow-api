@@ -4,12 +4,10 @@
 
 ```text
 Spring Boot + PostgreSQL + Liquibase
-users
-register/login
+users/register/login
 BCrypt
 JWT access tokens
-JWT role claim
-Spring Method Security
+role claim + Spring Method Security
 sessions
 opaque refresh tokens
 refresh rotation
@@ -19,50 +17,64 @@ EA persona foundations
 LicenseType / LicenseTemplate foundations
 manual license issuance foundations
 Payment schema/entity foundations
+Paddle Sandbox product + one-time EUR price
+manual Paddle Sandbox checkout/transaction test
 ```
 
 ---
 
-## Current focus — Paddle checkout
+## Current focus — HTTP client + backend checkout
+
+Current exact checkpoint:
 
 ```text
-1. PaymentRepository
-2. PaddleProperties
-3. PaddleClient
-4. BillingService.createCheckout(...)
-5. POST /api/billing/checkout
-6. Payment PENDING
-7. create Paddle transaction
-8. Payment.uid in Paddle custom_data
-9. persist txn_...
-10. return checkout URL
-11. validate sandbox checkout end-to-end
+PaddleClientConfiguration draft
+→ Apache HttpClient 5 classic
+→ connection pool/timeouts
+→ Spring RestClient bean
 ```
 
-Current product:
+Fix/review first:
 
 ```text
-License EA FC 27
-EUR 25.00
-one-time
+[ ] rename duplicate bean: paddleRestClient
+[ ] remove unused paddleExecutor for classic sync client
+[ ] prefer CloseableHttpClient
+[ ] add RequestConfig for connection-request/response connectionConfiguration
+[ ] choose sane TTL/idle values
+[ ] wire PaddleProperties into RestClient base URL/default headers
+```
+
+Then:
+
+```text
+[ ] PaymentRepository if not already present
+[ ] PaddleClient.createTransaction(...)
+[ ] BillingService.createCheckout(...)
+[ ] POST /api/billing/checkout
+[ ] create Payment PENDING
+[ ] send Payment.uid in Paddle custom_data
+[ ] persist txn_...
+[ ] return checkoutUrl
+[ ] test backend-driven sandbox checkout end-to-end
 ```
 
 ---
 
-## Next — verified payment confirmation
+## Next — payment confirmation
 
 ```text
-1. POST /api/billing/paddle/webhook
-2. permit route from FUT Shadow JWT auth
-3. verify Paddle-Signature using raw body
-4. handle transaction.completed only
-5. add external event idempotency
-6. resolve Payment
-7. mark Payment PAID
-8. LicenseService.issueLicense(...)
+[ ] POST /api/billing/paddle/webhook
+[ ] permit webhook route from FUT Shadow JWT auth
+[ ] verify Paddle-Signature against raw body
+[ ] handle transaction.completed only
+[ ] add external event idempotency
+[ ] resolve Payment
+[ ] mark Payment PAID
+[ ] LicenseService.issueLicense(...)
 ```
 
-The browser success page is not payment proof.
+Browser success redirect is not payment proof.
 
 ---
 
@@ -85,7 +97,7 @@ device hardening only if justified
 license issuer/audit redesign
 subscriptions
 subscription cancellation lifecycle
-refund handling
+refund handling beyond minimal state
 multiple payment providers
 complex RBAC
 Redis without demonstrated need
@@ -93,37 +105,17 @@ Kafka
 microservices
 Kubernetes
 distributed locking
-```
-
----
-
-## Testing stance
-
-Feature velocity is currently prioritized.
-
-Before production, return to critical coverage for:
-
-```text
-auth/security boundaries
-refresh/revocation
-LicenseService rules
-SINGLE_USE DB guarantee
-Paddle signature verification
-webhook idempotency
-payment → correct LicenseTemplate
-browser success redirect never issuing a license
+large test pass while implementation is moving quickly
 ```
 
 ---
 
 ## Architecture rule
 
-The backend must stay out of the critical EA:
+The backend stays out of:
 
 ```text
-search response
+EA search response
 → candidate decision
 → bid/buy call
 ```
-
-path.

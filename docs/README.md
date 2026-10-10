@@ -1,65 +1,50 @@
-# FUT Shadow — Curated Docs
+# FUT Shadow — Current Documentation
 
-This folder is intentionally small.
+This folder is the current source-of-truth set.
 
-## Source-of-truth order
+## Read order
 
-1. `ARCHITECTURE_HANDOFF.md`
-   - overall backend architecture and current state
-   - best file to give to a new AI/dev session
+1. `NEXT_CHAT_HANDOFF.md`
+   - Give this file to a new ChatGPT/Codex/developer session.
+   - It contains the project context, current code state, decisions, open questions, working style, and exact next step.
 
-2. `BILLING_PADDLE.md`
-   - current implementation focus
-   - Paddle sandbox, checkout, Payment, webhook direction
+2. `ARCHITECTURE_HANDOFF.md`
+   - Backend architecture and stable technical decisions.
 
-3. `LICENSING.md`
-   - licensing rules and boundary from billing
+3. `BILLING_PADDLE.md`
+   - Current implementation focus: Paddle, Payment, checkout, Apache HttpClient 5, and later webhooks.
 
-4. `ROADMAP.md`
-   - current order of work
+4. `LICENSING.md`
+   - Licensing domain rules and the billing/licensing boundary.
 
-5. `TODO.md`
-   - short day-to-day checklist
+5. `ROADMAP.md`
+   - Current order of work.
 
-6. `TESTING.md`
-   - kept for later; testing is currently deprioritized, not abandoned
+6. `TODO.md`
+   - Short working checklist.
 
-## Intentionally not included
+7. `TESTING.md`
+   - Testing reference for later. Tests are currently deprioritized for feature velocity.
 
-The following were considered redundant or stale and should not be kept as active docs:
+## Important documentation rule
 
-```text
-FUT_SHADOW_API_ARCHITECTURE_SUMMARY*
-FUT_SHADOW_ADMIN_AUTHORIZATION*
-FUT_SHADOW_BILLING_AND_LICENSE_GRANTS*
-  except the curated BILLING_PADDLE.md
-old *_UPDATED / *_CURRENT / *_FINAL duplicates
-old NEXT_CHAT_HANDOFF files
-old generic provider abstraction docs
-old protection-architecture handoffs for the current billing milestone
-old testing strategy/guide duplicates
-```
+Do not keep several `*_UPDATED`, `*_CURRENT`, `*_FINAL`, or old handoff copies beside these files.
 
-Why:
+Use Git for history. These files should describe the current state only.
+
+## Current implementation focus
 
 ```text
-Architecture Summary
-→ duplicates ARCHITECTURE_HANDOFF
-
-Admin Authorization
-→ already covered by ARCHITECTURE_HANDOFF
-
-old billing docs
-→ pre-Paddle or generic-provider direction is stale
-
-multiple CURRENT/FINAL/UPDATED copies
-→ version history belongs in Git, not parallel docs
-
-protection docs
-→ future/hardening work, not useful for the current Paddle milestone
-
-extra testing docs
-→ TESTING.md is enough for now
+Paddle Sandbox checkout
+→ Apache HttpClient 5 transport configuration
+→ Spring RestClient
+→ PaddleClient
+→ BillingService.createCheckout(...)
+→ local Payment PENDING
+→ Paddle txn_...
+→ checkout URL
 ```
 
-If an old document contains useful history, Git should preserve it. It should not remain an active source of truth beside these files.
+The user has already confirmed that a manual Paddle Sandbox transaction/checkout works.
+
+The current coding conversation stopped while reviewing `PaddleHttpClientFactory`.

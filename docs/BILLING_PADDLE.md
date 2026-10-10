@@ -1,45 +1,36 @@
 # FUT Shadow — Paddle Billing
 
-## Current decision
+## Current state
 
-Billing is the current implementation focus.
+Billing is the current focus.
 
-Provider for v1:
+Provider:
 
 ```text
 Paddle Billing
 ```
 
-Use **Paddle Sandbox** during development.
+Environment:
 
-Current commercial shape:
+```text
+Paddle Sandbox
+```
+
+Commercial product:
 
 ```text
 Product: License EA FC 27
-Price: EUR 25.00
-Billing: one-time payment
+Price: ~EUR 25.00
+Billing: one-time
 ```
 
-Do not add subscriptions, annual plans, trials, country overrides, or multi-provider abstractions yet.
+The user has already confirmed a manual Paddle Sandbox transaction/checkout works.
 
-Core boundary:
-
-```text
-Paddle
-→ external payment provider
-
-billing/
-→ payment state + Paddle integration + product mapping
-
-license/
-→ FUT Shadow license issuance rules
-```
-
-`Payment != License`.
+The backend-driven checkout is not finished yet.
 
 ---
 
-## Package structure
+## Package direction
 
 ```text
 billing/
@@ -54,135 +45,16 @@ billing/
 │   └── CreateCheckoutResponse.java
 └── paddle/
     ├── PaddleClient.java
+    ├── PaddleClientConfiguration.java
     ├── PaddleProperties.java
     └── PaddleWebhookVerifier.java
 ```
 
-Do not keep:
-
-```text
-PaymentProviderClient
-PaymentProviderWebhookVerifier
-```
-
-for v1. Introduce generic interfaces only if a second provider creates a real need.
+No generic `PaymentProviderClient` abstraction until a second provider exists.
 
 ---
 
-## Responsibilities
-
-### `BillingService`
-
-Application/use-case orchestrator.
-
-It coordinates:
-
-```text
-authenticated user
-internal product mapping
-LicenseTemplate
-Payment persistence
-PaddleClient
-later: verified payment → LicenseService
-```
-
-It should not contain low-level HTTP code for Paddle.
-
-### `CheckoutController`
-
-HTTP entry point:
-
-```text
-POST /api/billing/checkout
-Authorization: Bearer <USER JWT>
-```
-
-Responsibilities:
-
-```text
-JWT.sub → userUid
-request.product → supported internal product
-BillingService.createCheckout(...)
-return paymentUid + checkoutUrl
-```
-
-Never accept a caller-controlled `userUid` for a normal self-purchase.
-
-### `PaddleClient`
-
-Only talks to Paddle HTTP APIs.
-
-It may:
-
-```text
-create Paddle transaction
-send Paddle price ID
-send Payment.uid in custom_data
-read txn_...
-read checkout URL
-```
-
-It must not:
-
-```text
-persist Payment
-mark Payment PAID
-issue License
-know LicenseService rules
-```
-
-### `PaddleProperties`
-
-Configuration holder.
-
-Suggested config:
-
-```yaml
-billing:
-  paddle:
-    base-url: https://sandbox-api.paddle.com
-    api-key: ${PADDLE_API_KEY}
-    webhook-secret: ${PADDLE_WEBHOOK_SECRET}
-    ea-fc-27-price-id: ${PADDLE_EA_FC_27_PRICE_ID}
-```
-
-Do not expose the Paddle API key to the extension/browser.
-
-### `PaddleWebhookVerifier`
-
-Verifies:
-
-```text
-Paddle-Signature
-+
-raw webhook request body
-```
-
-Verification must happen before trusting webhook data.
-
-### `BillingWebhookController`
-
-Receives:
-
-```text
-POST /api/billing/paddle/webhook
-```
-
-No FUT Shadow USER/ADMIN JWT is expected.
-
-Spring Security may permit the route:
-
-```java
-.requestMatchers("/api/billing/paddle/webhook").permitAll()
-```
-
-Security comes from successful Paddle signature verification.
-
----
-
-## Payment model
-
-Current table shape:
+## Payment schema
 
 ```text
 payments
@@ -197,149 +69,117 @@ created_at TIMESTAMPTZ NOT NULL
 paid_at TIMESTAMPTZ NULL
 ```
 
-Statuses:
-
 ```text
+payment_status:
 PENDING
 PAID
 FAILED
 REFUNDED
 ```
 
-`external_transaction_id` is nullable because the local payment is created before Paddle returns `txn_...`.
-
-Normal creation:
+Important:
 
 ```text
-create Payment PENDING
-→ save
+external_transaction_id is nullable
+```
+
+because:
+
+```text
+create local Payment PENDING
 → obtain Payment.uid
-→ call Paddle
-→ receive txn_...
-→ assign external_transaction_id
+→ create Paddle transaction
+→ Paddle returns txn_...
+→ persist external_transaction_id
 ```
 
-For Paddle:
+---
+
+## Current `Payment` entity direction
+
+Important behavior already agreed:
 
 ```text
-external_transaction_id = txn_...
-provider = PADDLE
+constructor
+→ requires userUid/provider/licenseTemplate
+→ status = PENDING
+→ createdAt = Instant.now()
+
+assignExternalTransactionId(...)
+→ only once
+→ non-null txn_...
+
+markAsPaid()
+→ idempotent for already-PAID
+→ only PENDING should transition to PAID
+→ sets paidAt + status
 ```
+
+`paidAt` is nullable.
+
+Avoid traversing lazy `LicenseTemplate` in `toString()`.
 
 ---
 
 ## `BillingService.createCheckout(...)`
 
-`createCheckout(...)` owns the **complete checkout setup**.
+This method owns the entire checkout-creation use case.
 
-It is not merely:
-
-```text
-insert Payment PENDING
-```
-
-Full flow:
+It is **not** only a helper that inserts `Payment(PENDING)`.
 
 ```text
-1. receive authenticated userUid
-
-2. receive supported internal product
-   example: EA_FC_27_LICENSE
-
-3. map internal product
-   → Paddle price ID (pri_...)
-   → LicenseTemplate
-
-4. create local Payment
-   status = PENDING
-   externalTransactionId = null
-
-5. persist Payment
-   → Payment.uid now exists
-
-6. call PaddleClient.createTransaction(...)
-   item.price_id = configured pri_...
-   quantity = 1
-
-7. send correlation data:
-   custom_data.fut_shadow_payment_uid = Payment.uid
-
-8. Paddle returns:
-   txn_...
-   checkout URL
-
-9. call:
-   payment.assignExternalTransactionId(txn_...)
-
-10. persist/dirty-check Payment update
-
-11. return:
-   paymentUid
-   checkoutUrl
+JWT.sub userUid
+→ resolve supported internal product
+→ resolve LicenseTemplate
+→ resolve configured Paddle pri_...
+→ create Payment PENDING
+→ save Payment
+→ Payment.uid exists
+→ PaddleClient.createTransaction(...)
+→ send Payment.uid as custom_data.fut_shadow_payment_uid
+→ Paddle returns txn_... + checkout URL
+→ assign txn_... to Payment
+→ persist/dirty-check update
+→ return paymentUid + checkoutUrl
 ```
 
-Conceptual method:
-
-```java
-CreateCheckoutResponse createCheckout(
-        UUID userUid,
-        CreateCheckoutRequest request
-)
-```
-
-Possible request:
-
-```json
-{
-  "product": "EA_FC_27_LICENSE"
-}
-```
-
-Possible response:
-
-```json
-{
-  "paymentUid": "internal-uuid",
-  "checkoutUrl": "https://..."
-}
-```
-
-### What `createCheckout(...)` must NOT do
+It must not:
 
 ```text
-do not mark Payment PAID
-do not issue License
-do not trust the browser success page
-do not process Paddle webhook events
+mark Payment PAID
+issue License
+trust browser success redirect
+process webhook
 ```
 
-After it succeeds, the expected local state is still:
+After `createCheckout()` succeeds:
 
 ```text
-status = PENDING
-externalTransactionId = txn_...
-paidAt = null
+Payment.status = PENDING
+Payment.externalTransactionId = txn_...
+Payment.paidAt = null
 ```
-
-The user may not have paid yet.
 
 ---
 
-## Paddle transaction creation
+## Paddle transaction request
 
-Sandbox API base:
+Sandbox base URL:
 
 ```text
 https://sandbox-api.paddle.com
 ```
 
-Create transaction:
+Conceptual call:
 
-```text
+```http
 POST /transactions
+Authorization: Bearer <PADDLE_API_KEY>
+Content-Type: application/json
+Paddle-Version: 1
 ```
 
-Conceptual request:
+Body:
 
 ```json
 {
@@ -355,150 +195,421 @@ Conceptual request:
 }
 ```
 
-Use the FUT Shadow `Payment.uid` as the main correlation value.
-
-The Paddle product/price should be created in the Dashboard first:
+Expected useful response data:
 
 ```text
-Product:
-License EA FC 27
-
-Price:
-EUR 25.00
-one-time
+data.id → txn_...
+data.checkout.url → checkout URL
 ```
 
-The backend maps an internal product code to the configured Paddle `pri_...`; the client should not be allowed to submit an arbitrary Paddle price ID.
+Backend maps internal product code to a configured Paddle price ID.
+
+Never accept an arbitrary Paddle `price_id` from the extension.
 
 ---
 
-## Checkout page / default payment link
+## Paddle properties direction
 
-Paddle transaction checkout URLs depend on checkout configuration/default payment link.
-
-Current direction:
-
-```text
-extension
-→ POST /api/billing/checkout
-→ backend returns checkoutUrl
-→ browser opens FUT Shadow payment page / Paddle checkout
+```yaml
+billing:
+  paddle:
+    base-url: https://sandbox-api.paddle.com
+    api-key: ${PADDLE_API_KEY}
+    webhook-secret: ${PADDLE_WEBHOOK_SECRET}
+    ea-fc-27-price-id: ${PADDLE_EA_FC_27_PRICE_ID}
 ```
 
-Use sandbox/test configuration first. Do not build production domain approval work before the sandbox flow succeeds.
+API key stays backend-only.
+
+Paddle client-side token is separate and is only for Paddle.js/payment page.
 
 ---
 
-## Payment confirmation
+# HTTP client choice
 
-Payment success is **webhook-driven**.
+## Current decision
 
-The browser reaching a success page is only UX.
+For learning/control:
 
-Authoritative flow:
+```text
+Spring RestClient
++
+Apache HttpClient 5 classic
+```
+
+Spring `RestClient` is the high-level synchronous HTTP API.
+
+Apache HttpClient 5 is the transport implementation under it.
+
+```text
+PaddleClient
+→ RestClient
+→ HttpComponentsClientHttpRequestFactory
+→ Apache classic HttpClient
+→ PoolingHttpClientConnectionManager
+```
+
+---
+
+## Latest draft being reviewed
+
+The conversation stopped while reviewing a configuration equivalent to:
+
+```java
+@Configuration
+public class PaddleClientConfiguration {
+
+    @Bean(name = "paddleExecutor", destroyMethod = "shutdown")
+    public ExecutorService paddleExecutor() {
+        return Executors.newFixedThreadPool(10);
+    }
+
+    @Bean(name = "paddleHttpClient")
+    public HttpClient paddleHttpClient(
+            final PaddleProperties properties
+    ) {
+        final ConnectionConfig connection =
+                ConnectionConfig.custom()
+                        .setConnectTimeout(Timeout.ofSeconds(5))
+                        .setSocketTimeout(Timeout.ofSeconds(5))
+                        .setTimeToLive(Timeout.ofSeconds(5))
+                        .setIdleTimeout(Timeout.ofSeconds(5))
+                        .build();
+
+        final PoolingHttpClientConnectionManager connectionManager =
+                PoolingHttpClientConnectionManagerBuilder.create()
+                        .setDefaultConnectionConfig(connection)
+                        .setMaxConnTotal(50)
+                        .setMaxConnPerRoute(50)
+                        .build();
+
+        return HttpClientBuilder.create()
+                .setConnectionManager(connectionManager)
+                .evictExpiredConnections()
+                .evictIdleConnections(Timeout.ofSeconds(30))
+                .build();
+    }
+
+    @Bean(name = "paddleHttpClient")
+    public RestClient paddleRestClient(
+            @Qualifier("paddleHttpClient") final HttpClient httpClient
+    ) {
+        return RestClient.builder()
+                .requestFactory(
+                        new HttpComponentsClientHttpRequestFactory(httpClient)
+                )
+                .build();
+    }
+}
+```
+
+This is a **draft**, not approved final code.
+
+---
+
+## Review of that draft
+
+### 1. Duplicate bean name — must fix
+
+Both beans were called:
+
+```text
+paddleHttpClient
+```
+
+Use distinct names, for example:
+
+```text
+paddleHttpClient → Apache client
+paddleRestClient → Spring RestClient
+```
+
+### 2. `paddleExecutor` currently does nothing
+
+Apache **classic** `HttpClient` is synchronous/blocking.
+
+With:
+
+```text
+Spring MVC request thread
+→ BillingService
+→ RestClient
+→ Apache classic HttpClient
+```
+
+the caller thread performs the request and blocks waiting for Paddle.
+
+The connection manager controls network connections, not execution threads.
+
+A separately declared:
+
+```java
+Executors.newFixedThreadPool(10)
+```
+
+is not automatically used by Apache classic HttpClient.
+
+Therefore remove `paddleExecutor` for the current design unless there is a separate explicit application-level reason to offload work.
+
+### 3. If async is desired later
+
+That would be a different architecture:
+
+```text
+Apache CloseableHttpAsyncClient
++
+PoolingAsyncClientConnectionManager
+```
+
+or another non-blocking stack.
+
+Do not mix a classic client with an unused executor just to make it "async".
+
+### 4. Prefer `CloseableHttpClient`
+
+For the bean, prefer the concrete lifecycle-capable type:
+
+```java
+CloseableHttpClient
+```
+
+rather than only the `HttpClient` interface.
+
+This makes lifecycle ownership/closing clearer.
+
+### 5. Remove unused parameters/imports
+
+In the draft:
+
+```java
+PaddleProperties properties
+```
+
+is injected into `paddleHttpClient(...)` but not used yet.
+
+Remove it until needed, or use properties deliberately.
+
+Unused imports such as `RequestConfig`, `HttpClientConfigurations`, and executor imports should also be removed if not used.
+
+### 6. Timeout categories
+
+Learn these separately:
+
+```text
+connect connectionConfiguration
+→ time allowed to establish the network connection
+
+connection-request connectionConfiguration
+→ time allowed waiting for a free connection from the pool
+
+response connectionConfiguration
+→ how long a request waits for response activity/data
+
+socket connectionConfiguration
+→ socket I/O inactivity connectionConfiguration at the connection level
+
+connection TTL
+→ maximum lifetime of a pooled connection regardless of use
+
+idle eviction
+→ close connections that have sat unused for a configured period
+```
+
+For max control, do not collapse all of them into the same arbitrary 5-second number without understanding the behavior.
+
+### 7. Current 5-second TTL is too aggressive for pooling
+
+This draft has:
+
+```java
+.setTimeToLive(5 seconds)
+```
+
+That means pooled connections become short-lived and connection reuse is heavily reduced.
+
+A better learning/default direction is something like:
+
+```text
+connect connectionConfiguration: 5s
+connection-request connectionConfiguration: 2–5s
+response connectionConfiguration: 10s
+socket connectionConfiguration: around 10s if explicitly needed
+TTL: minutes, not 5s
+idle eviction: tens of seconds
+```
+
+Exact production numbers are not decided yet.
+
+### 8. Pool limits
+
+Draft:
+
+```text
+max total = 50
+max per route = 50
+```
+
+This is valid conceptually, but with one Paddle host it effectively lets that route consume the entire pool.
+
+For this low-volume integration the numbers can be much smaller.
+
+The point is to understand:
+
+```text
+max total
+→ all routes combined
+
+max per route
+→ one host/route
+```
+
+### 9. `TimeValue` vs `TimeoutConfiguration`
+
+Use `TimeoutConfiguration` for actual connectionConfiguration semantics.
+
+For TTL/idle durations, prefer Apache's `TimeValue` style where the API expects general duration values.
+
+### 10. Retry policy
+
+Do not add blind automatic retries to:
+
+```http
+POST /transactions
+```
+
+yet.
+
+Failure case:
+
+```text
+Paddle receives request and creates txn
+→ network response is lost
+→ client blindly retries
+→ second transaction may be created
+```
+
+First get the happy path working.
+
+Then design retries/idempotency deliberately.
+
+---
+
+## Target configuration shape
+
+The next implementation should move toward:
+
+```java
+@Configuration
+public class PaddleClientConfiguration {
+
+    @Bean(name = "paddleHttpClient", destroyMethod = "close")
+    public CloseableHttpClient paddleHttpClient() {
+        // ConnectionConfig
+        // PoolingHttpClientConnectionManager
+        // RequestConfig
+        // expired/idle eviction
+        // no unused custom executor
+    }
+
+    @Bean(name = "paddleRestClient")
+    public RestClient paddleRestClient(
+            @Qualifier("paddleHttpClient")
+            final CloseableHttpClient httpClient,
+            final PaddleProperties properties
+    ) {
+        return RestClient.builder()
+                .baseUrl(properties.baseUrl())
+                .requestFactory(
+                        new HttpComponentsClientHttpRequestFactory(httpClient)
+                )
+                // Paddle default headers
+                .build();
+    }
+}
+```
+
+Transport concerns belong in configuration.
+
+Paddle endpoint/request/response concerns belong in `PaddleClient`.
+
+Business orchestration belongs in `BillingService`.
+
+---
+
+## `PaddleClient` target responsibility
+
+```text
+createTransaction(paymentUid, priceId)
+→ POST /transactions
+→ deserialize Paddle response
+→ return transactionId + checkoutUrl
+```
+
+It should not know:
+
+```text
+PaymentRepository
+LicenseService
+LicenseTemplateService
+user business rules
+```
+
+---
+
+## Checkout page / HTTPS status
+
+Paddle Sandbox checkout was manually tested successfully.
+
+A payment page/default payment link is needed for transaction checkout URLs.
+
+For local development, HTTPS was discussed because Paddle checkout configuration required HTTPS.
+
+The exact final committed local certificate/server configuration was not shown in the conversation, so a new chat should not assume a specific mkcert/application.yml implementation exists unless the user confirms it.
+
+Do not rebuild a full frontend.
+
+A minimal static payment page is sufficient for this phase.
+
+---
+
+## Payment confirmation later
+
+After backend checkout creation works:
 
 ```text
 Paddle transaction.completed
 → POST /api/billing/paddle/webhook
-→ verify Paddle-Signature using raw body
-→ idempotency check
+→ verify Paddle-Signature against raw body
+→ event-id idempotency
 → resolve Payment
 → Payment.markAsPaid()
 → LicenseService.issueLicense(...)
 ```
 
-First supported event:
+Webhook route:
 
 ```text
-transaction.completed
+/api/billing/paddle/webhook
 ```
 
-Do not implement the full Paddle event catalog yet.
+may be `permitAll()` from FUT Shadow JWT auth, but must verify Paddle's signature.
+
+`localhost` is not reachable by Paddle servers for real webhook delivery; later use a public tunnel or deployable HTTPS endpoint for local webhook testing.
 
 ---
 
-## Webhook idempotency
+## Immediate next step
 
-Paddle may redeliver events.
+Finish `PaddleHttpClientFactory` first.
 
-Later add a small table such as:
+Then implement:
 
 ```text
-billing_webhook_events
-----------------------
-external_event_id VARCHAR(...) PK
-provider VARCHAR(...) NOT NULL
-event_type VARCHAR(...) NOT NULL
-received_at TIMESTAMPTZ NOT NULL
-processed_at TIMESTAMPTZ NULL
+PaddleClient.createTransaction(...)
 ```
 
-Goal:
+Only after that:
 
 ```text
-same evt_...
-→ processed once
-→ no duplicate License
-```
-
-`payments.external_transaction_id` remains unique as an additional invariant.
-
----
-
-## Transaction boundary note
-
-A simple first implementation may orchestrate:
-
-```text
-DB save
-→ Paddle HTTP call
-→ DB update
-```
-
-inside one service flow.
-
-Later, avoid holding a database transaction open unnecessarily while waiting for remote HTTP if it becomes relevant.
-
-Do not overengineer this before the sandbox flow works.
-
----
-
-## Immediate implementation order
-
-```text
-1. Payment + PaymentStatus
-2. PaymentRepository
-3. PaddleProperties
-4. PaddleClient
-5. BillingService.createCheckout(...)
-6. POST /api/billing/checkout
-7. create Paddle transaction with Payment.uid in custom_data
-8. persist txn_...
-9. return checkoutUrl
-10. validate sandbox checkout end-to-end
-
-THEN
-
-11. POST /api/billing/paddle/webhook
-12. Paddle-Signature verification using raw body
-13. handle transaction.completed only
-14. webhook idempotency
-15. mark Payment PAID
-16. call LicenseService
-```
-
----
-
-## Official Paddle references
-
-```text
-https://developer.paddle.com/
-https://developer.paddle.com/sdks/sandbox/
-https://developer.paddle.com/api-reference/about/
-https://developer.paddle.com/api-reference/transactions/create-transaction/
-https://developer.paddle.com/build/transactions/custom-data/
-https://developer.paddle.com/build/transactions/default-payment-link/
-https://developer.paddle.com/webhooks/
-https://developer.paddle.com/webhooks/about/signature-verification/
-https://developer.paddle.com/webhooks/transactions/transaction-completed/
+BillingService.createCheckout(...)
 ```

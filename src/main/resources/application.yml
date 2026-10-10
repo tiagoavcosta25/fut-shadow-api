@@ -8,6 +8,9 @@ server:
 spring:
   application:
     name: fut-shadow-api
+  config:
+    import: classpath:clients/clients.yml
+
 
   datasource:
     url: jdbc:postgresql://localhost:5432/fut_shadow
@@ -38,10 +41,3 @@ management:
     web:
       exposure:
         include: health
-
-billing:
-  paddle:
-    base-url: https://sandbox-api.paddle.com
-    api-key: ${PADDLE_API_KEY}
-    webhook-secret: ${PADDLE_WEBHOOK_SECRET}
-    ea-fc-27-price-id: ${PADDLE_EA_FC_27_PRICE_ID}
