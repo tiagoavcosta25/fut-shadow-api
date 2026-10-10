@@ -2,7 +2,7 @@
 
 Backend/API for **FUT Shadow**, a browser extension for the EA Sports FC Ultimate Team Web App.
 
-The API is responsible for authentication, sessions, licensing, bootstrap/config delivery, version policy and future billing integration. It is intentionally kept **out of the search → bid hot path**; after bootstrap, the extension should operate locally.
+The backend handles authentication, sessions, licensing, billing and application/bootstrap data. It is intentionally kept **out of the EA search → decision → bid/buy hot path**.
 
 ## Stack
 
@@ -12,60 +12,58 @@ The API is responsible for authentication, sessions, licensing, bootstrap/config
 - Spring Data JPA / Hibernate
 - PostgreSQL
 - Liquibase
-- Docker / Docker Compose
 - Maven
+- Docker / Docker Compose
 - JUnit / Mockito
 - Testcontainers
+- Paddle Billing
 
 ## Architecture
 
-The backend starts as a **modular monolith**, organized by domain:
+FUT Shadow uses a **modular monolith** organized by domain.
 
 ```text
-auth/
-user/
-session/
-license/
-device/
-bridge/
-config/
-release/
-billing/
-security/
-common/
+src/main/java/com/futshadow/api/
+├── auth/
+├── billing/
+│   ├── dto/
+│   └── paddle/
+├── common/
+├── ea_persona/
+├── license/
+├── license_template/
+├── license_type/
+├── security/
+├── session/
+├── user/
+└── user_license_claim/
 ```
 
-Liquibase owns database schema evolution. Hibernate should validate the schema rather than create or mutate it automatically.
+Liquibase owns the database schema.
 
 ```properties
 spring.jpa.hibernate.ddl-auto=validate
 spring.liquibase.enabled=true
 ```
 
-## Local setup
+## Local requirements
 
-Start PostgreSQL for local application development:
+Install:
+
+- Java 21
+- Docker
+- `mkcert` for trusted local HTTPS certificates
+
+## Start PostgreSQL
 
 ```bash
 docker compose up -d
 ```
 
-Check running containers:
+Check containers:
 
 ```bash
 docker compose ps
-```
-
-Run the application:
-
-```bash
-./mvnw spring-boot:run
-```
-
-Windows:
-
-```powershell
-mvnw.cmd spring-boot:run
 ```
 
 Stop PostgreSQL:
@@ -74,58 +72,211 @@ Stop PostgreSQL:
 docker compose down
 ```
 
-Stop PostgreSQL and remove its local volume:
+Stop PostgreSQL and delete the local database volume:
 
 ```bash
 docker compose down -v
 ```
 
-> `down -v` deletes the local PostgreSQL data. Use it only when you intentionally want a clean database.
+> `down -v` deletes local PostgreSQL data.
+
+## Local HTTPS certificates
+
+The Paddle sandbox checkout page uses HTTPS locally.
+
+Create the certificate directory.
+
+### macOS / Linux
+
+```bash
+mkdir -p src/main/resources/certs
+```
+
+### Windows PowerShell
+
+```powershell
+New-Item -ItemType Directory -Force src/main/resources/certs
+```
+
+Install the local `mkcert` CA:
+
+```bash
+mkcert -install
+```
+
+Generate certificates for localhost.
+
+### macOS / Linux
+
+```bash
+mkcert \
+  -cert-file src/main/resources/certs/localhost.pem \
+  -key-file src/main/resources/certs/localhost-key.pem \
+  localhost 127.0.0.1 ::1
+```
+
+### Windows PowerShell
+
+```powershell
+mkcert -cert-file src/main/resources/certs/localhost.pem -key-file src/main/resources/certs/localhost-key.pem localhost 127.0.0.1 ::1
+```
+
+Configure Spring Boot:
+
+```yaml
+server:
+  port: 8443
+  ssl:
+    enabled: true
+    certificate: classpath:certs/localhost.pem
+    certificate-private-key: classpath:certs/localhost-key.pem
+```
+
+Do not commit local private keys:
+
+```gitignore
+src/main/resources/certs/
+```
+
+## Environment variables
+
+Current security/billing configuration uses environment variables such as:
+
+```text
+JWT_SECRET
+PADDLE_API_KEY
+PADDLE_WEBHOOK_SECRET
+PADDLE_EA_FC_27_PRICE_ID
+```
+
+`PADDLE_API_KEY` is backend-only.
+
+The Paddle.js client-side token (`test_...` in sandbox) may be used by the browser payment page and is **not** the Paddle API key.
+
+## Run the application
+
+### macOS / Linux
+
+```bash
+./mvnw spring-boot:run
+```
+
+### Windows
+
+```powershell
+mvnw.cmd spring-boot:run
+```
+
+With local HTTPS enabled:
+
+```text
+https://localhost:8443
+```
+
+Health check:
+
+```text
+GET https://localhost:8443/actuator/health
+```
+
+Expected response:
+
+```json
+{
+  "status": "UP"
+}
+```
+
+## Paddle sandbox payment page
+
+The minimal local Paddle.js page lives under:
+
+```text
+src/main/resources/static/pay.html
+```
+
+Local URL:
+
+```text
+https://localhost:8443/pay.html
+```
+
+Use this as the Paddle Sandbox default payment link:
+
+```text
+https://localhost:8443/pay.html
+```
+
+The route should be public in Spring Security:
+
+```java
+.requestMatchers("/pay.html").permitAll()
+```
+
+Paddle webhook endpoint:
+
+```text
+POST /api/billing/paddle/webhook
+```
+
+This route does not use FUT Shadow user/admin JWT authentication. Paddle webhook signature verification is required.
+
+## Paddle sandbox test card
+
+For a basic sandbox checkout:
+
+```text
+Card number: 4242 4242 4242 4242
+Expiry: any future date
+CVV: 100
+Name: any name
+```
+
+After payment, confirm the transaction appears in the Paddle Sandbox dashboard.
+
+## Database migrations
+
+Liquibase changelogs live under:
+
+```text
+src/main/resources/db/changelog/
+├── db.changelog-master.yaml
+└── changes/
+```
+
+Applied migrations should be treated as immutable once the database must be preserved.
+
+For new schema changes, add a new changelog file instead of editing an already-applied migration.
 
 ## Tests
 
-Tests are organized by level:
+Run the normal test suite:
 
-```text
-src/test/java/com/futshadow/api/
-├── unit/
-├── component/
-└── integration/
-```
-
-JUnit tags are used for explicit grouping:
-
-```text
-@Tag("unit")
-@Tag("component")
-@Tag("integration")
-```
-
-Run the normal test suite (`*Test` classes; currently unit + component):
+### macOS / Linux
 
 ```bash
 ./mvnw test
 ```
 
-Windows:
+### Windows
 
 ```powershell
 mvnw.cmd test
 ```
 
-Run only unit tests:
+Run unit tests:
 
 ```bash
 ./mvnw test -Dgroups=unit
 ```
 
-Run only component tests:
+Run component tests:
 
 ```bash
 ./mvnw test -Dgroups=component
 ```
 
-Run integration tests explicitly (`*IT` classes):
+Run integration tests:
 
 ```bash
 ./mvnw test -Dtest=*IT -Dgroups=integration
@@ -137,105 +288,18 @@ Windows:
 mvnw.cmd test -Dtest=*IT -Dgroups=integration
 ```
 
-Test requirements:
-
-```text
-Unit tests
-→ no PostgreSQL
-→ no Docker
-
-Component tests
-→ no PostgreSQL
-→ no Docker
-
-Integration tests
-→ PostgreSQL provided by Testcontainers
-→ Docker must be running
-→ local PostgreSQL does NOT need to be running
-```
-
-Integration tests use a real temporary PostgreSQL container with Liquibase + Hibernate validation.
-
-See `TESTING.md` for the testing conventions and examples.
+Integration tests use PostgreSQL through Testcontainers, so Docker must be running.
 
 ## Build
 
-Build the project:
+### macOS / Linux
 
 ```bash
 ./mvnw clean install
 ```
 
-> At the moment, `*IT` integration tests are executed explicitly as shown above. If Maven Failsafe is introduced later, the convention can become `mvn test` for unit/component and `mvn verify` for integration.
+### Windows
 
-## Health check
-
-With the API running:
-
-```text
-GET /actuator/health
+```powershell
+mvnw.cmd clean install
 ```
-
-Expected result:
-
-```json
-{
-  "status": "UP"
-}
-```
-
-## Database migrations
-
-Liquibase changelogs live under:
-
-```text
-src/main/resources/db/changelog/
-├── db.changelog-master.yaml
-└── changes/
-    └── 001-initial-schema.yaml
-```
-
-The master changelog includes the individual migration files.
-
-Applied migrations should be treated as immutable history. Future schema changes should be added as new migrations, for example:
-
-```text
-002-add-sessions.yaml
-003-add-refresh-tokens.yaml
-```
-
-## Current development order
-
-```text
-Foundation ✅
-→ Users ✅
-→ Register ✅
-→ Register tests ✅
-→ Login
-→ JWT
-→ Sessions + Refresh Tokens
-→ Licensing
-→ /api/bootstrap
-→ Bridge delivery/signing
-→ Extension integration
-→ Devices / Releases / Feature Flags
-→ Billing
-```
-
-## Current checkpoint
-
-The current backend slice covers:
-
-```text
-Spring Boot + PostgreSQL + Liquibase
-User entity + repository
-POST /auth/register
-request validation
-BCrypt password hashing
-global API exception handling
-unit tests
-component tests
-integration test with Testcontainers
-```
-
-The next implementation step is `POST /auth/login`.

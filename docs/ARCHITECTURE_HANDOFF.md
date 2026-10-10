@@ -1,48 +1,54 @@
-# FUT Shadow Backend/API Architecture — Current Agent Handoff
+# FUT Shadow Backend/API Architecture — Current
 
 ## Purpose
 
-This is the current backend/API continuation document for FUT Shadow.
+Stable architecture reference for FUT Shadow.
 
-Use it when starting a new developer/Codex/AI session so the backend design does not need to be re-derived.
+For a new AI/dev session, read `NEXT_CHAT_HANDOFF.md` first because it also contains the current conversational state and unfinished code review.
 
-Current architecture:
+---
+
+## 1. System shape
 
 ```text
 Browser Extension
-    ↓ HTTPS for auth/bootstrap/config
+    ↓ HTTPS for auth/bootstrap/config/billing setup
 Spring Boot modular monolith
     ↓
 PostgreSQL
 + Liquibase
 ```
 
-Critical rule:
+Critical performance rule:
 
 ```text
 The backend must never add meaningful latency to:
 EA search response → candidate decision → bid/buy call
 ```
 
-Backend interaction happens before/around authentication/bootstrap, not inside the hot trading loop.
+The trading hot path stays local to the extension/client.
 
 ---
 
-# 1. Stack
+## 2. Stack
 
 ```text
 Java 21
-Spring Boot
-Spring Security
+Spring Boot 4.x
+Spring Security 7.x
 Spring Data JPA / Hibernate
 PostgreSQL
 Liquibase
 Maven
 Docker / Docker Compose
 Testcontainers
+
+HTTP integration:
+Spring RestClient
+Apache HttpClient 5 classic/blocking transport
 ```
 
-Authentication JWT implementation:
+Authentication:
 
 ```text
 Spring Security OAuth2 Resource Server
@@ -50,21 +56,20 @@ Nimbus JwtEncoder / JwtDecoder
 HS256 currently
 ```
 
-Do not add JJWT/custom JWT crypto without a concrete reason.
+Do not add a custom JWT filter or JJWT without a concrete need.
 
 ---
 
-# 2. Architecture style
+## 3. Architecture style
 
-Use a **modular monolith** with package-by-domain.
-
-Current/likely packages:
+Use a modular monolith with package-by-domain.
 
 ```text
 com.futshadow.api/
 ├── auth/
-├── user/
-├── session/
+├── billing/
+├── common/
+│   └── web/
 ├── ea_persona/
 ├── license/
 ├── license_type/
@@ -74,42 +79,47 @@ com.futshadow.api/
 │   ├── refresh_token/
 │   ├── session/
 │   └── token/
-├── common/
-│   └── web/
-└── ...
+├── session/
+├── user/
+└── FutShadowApiApplication.java
 ```
 
-Current/new domain:
+Billing direction:
 
 ```text
 billing/
+├── BillingService.java
+├── CheckoutController.java
+├── BillingWebhookController.java
+├── Payment.java
+├── PaymentRepository.java
+├── PaymentStatus.java
+├── dto/
+└── paddle/
+    ├── PaddleClient.java
+    ├── PaddleClientConfiguration.java
+    ├── PaddleProperties.java
+    └── PaddleWebhookVerifier.java
 ```
 
-Later:
+There may also be a generic `clients/` package for reusable HTTP transport configuration/helpers, but do not move Paddle-specific behavior there.
 
-```text
-bootstrap/config/
-bridge/
-device/
-release/
-```
-
-Do not create Maven submodules/microservices for these domains.
+Do not create Maven submodules or microservices.
 
 ---
 
-# 3. API routing
+## 4. API routing
 
-Application controllers use a custom `@ApiController` plus MVC path-prefix configuration so application endpoints receive `/api` without hardcoding it everywhere.
+Application controllers use custom `@ApiController` plus MVC path-prefix configuration so app routes receive `/api`.
 
-Conceptually:
+Example:
 
 ```java
 @ApiController
 @RequestMapping("/auth")
 ```
 
-becomes:
+is exposed as:
 
 ```text
 /api/auth/...
@@ -121,13 +131,11 @@ Actuator remains:
 /actuator/health
 ```
 
-Security matchers must use the externally visible `/api/...` paths.
+Security matchers must use externally visible `/api/...` paths.
 
 ---
 
-# 4. Users
-
-Current user model:
+## 5. Users and roles
 
 ```text
 users
@@ -138,53 +146,41 @@ password_hash VARCHAR(255) NOT NULL
 role user_role NOT NULL
 ```
 
-Native PostgreSQL enum:
-
 ```text
-USER
-ADMIN
+user_role = USER | ADMIN
 ```
 
-Normal registration sets:
+Normal registration always creates `USER`.
+
+Never accept role from the registration body.
+
+PostgreSQL native enums use Hibernate `NAMED_ENUM`.
+
+---
+
+## 6. Authentication
+
+Passwords:
 
 ```text
-role = USER
+BCrypt
 ```
 
-The register request must never accept a caller-controlled role.
-
-Java native enum mapping uses:
+Email normalization:
 
 ```java
-@Enumerated(EnumType.STRING)
-@JdbcTypeCode(SqlTypes.NAMED_ENUM)
+trim().toLowerCase(Locale.ROOT)
 ```
 
----
+Unknown email and wrong password should produce equivalent invalid-credentials behavior.
 
-# 5. Authentication
-
-## Passwords
-
-Use BCrypt.
-
-Never store raw passwords.
-
-Email is normalized using trim + lowercase with `Locale.ROOT`.
-
-Login returns the same invalid-credentials behavior for unknown email and wrong password to avoid account enumeration.
-
----
-
-## Access JWT
-
-Target lifetime:
+Access JWT target lifetime:
 
 ```text
 ~15 minutes
 ```
 
-Current claims:
+Claims:
 
 ```json
 {
@@ -197,81 +193,47 @@ Current claims:
 }
 ```
 
-Meaning:
+Spring Security Resource Server validates signature, issuer, and timestamps before controllers run.
 
-```text
-sub
-→ user identity
-
-sid
-→ session identity
-
-role
-→ authorization role
-```
-
-JWT payload is signed, not encrypted. Do not place secrets in claims.
+Do not manually check `jwt.getExpiresAt()` in controllers.
 
 ---
 
-## JWT validation
+## 7. Admin authorization
 
-Spring Security OAuth2 Resource Server validates incoming Bearer JWTs before controllers execute.
-
-JwtDecoder validates:
-
-```text
-signature
-issuer
-timestamps / exp
-```
-
-Do not manually check `jwt.getExpiresAt()` in every controller.
-
-Spring's timestamp validation may include clock-skew tolerance; do not work around this in controllers.
-
----
-
-# 6. Admin authorization
-
-Method security is enabled:
+Method security:
 
 ```java
 @EnableMethodSecurity
 ```
 
-`JwtGrantedAuthoritiesConverter` maps:
+JWT role mapping:
 
 ```text
-JWT role=ADMIN
+role=ADMIN
 → ROLE_ADMIN
+→ @PreAuthorize("hasRole('ADMIN')")
 ```
 
-Admin operations use:
-
-```java
-@PreAuthorize("hasRole('ADMIN')")
-```
-
-Behavior:
+Expected behavior:
 
 ```text
-no/invalid JWT → 401
-USER JWT → 403
-ADMIN JWT → method runs
+missing/invalid JWT → 401
+valid USER on ADMIN method → 403
+valid ADMIN → method runs
 ```
 
-Because role is embedded in the short-lived JWT, DB role changes can remain stale until token expiry. This is accepted for v1.
+`created_by` comes from authenticated `JWT.sub`, never request input.
+
+Short-lived JWT role staleness is accepted for v1.
 
 ---
 
-# 7. Sessions
+## 8. Sessions and refresh tokens
 
-Current DB direction:
+Session:
 
 ```text
-sessions
---------
 uid UUID PK
 user_uid UUID NOT NULL
 user_agent VARCHAR(512) NULL
@@ -281,44 +243,19 @@ expires_at TIMESTAMPTZ NOT NULL
 revoked_at TIMESTAMPTZ NULL
 ```
 
-Invariants:
-
-```text
-expires_at > created_at
-revoked_at IS NULL OR revoked_at >= created_at
-```
-
-Current target session lifetime:
+Target session lifetime:
 
 ```text
 ~30 days
 ```
 
-A login creates a new Session. Multiple sessions per user are allowed for now.
-
-User agent/IP are metadata, not authentication proof.
-
----
-
-# 8. Refresh tokens
-
-Use an opaque cryptographically random token, not another JWT.
-
-Client receives:
+Refresh token:
 
 ```text
-raw refresh token
+opaque cryptographically random token
+raw token → client only
+SHA-256 hash → DB only
 ```
-
-DB stores only:
-
-```text
-SHA-256 hash
-```
-
-Current hash representation is a fixed 64-character hex string.
-
-Schema:
 
 ```text
 refresh_tokens
@@ -333,499 +270,228 @@ revoked_at TIMESTAMPTZ NULL
 replaced_by_uid UUID NULL
 ```
 
-Refresh token expiry is:
-
-```text
-min(now + configured refresh lifetime, session.expires_at)
-```
-
-So a refresh token can never outlive its Session.
-
----
-
-## Refresh rotation
-
-Current flow:
+Rotation:
 
 ```text
 raw token
 → hash
-→ DB lookup
-→ validate session/token expiry/revocation/used state
+→ lookup
+→ validate token + session
 → mark old token used
-→ create new raw token + DB hash
-→ old.replaced_by_uid = new token UID
+→ create replacement
+→ old.replaced_by_uid = new uid
 → issue new access JWT
-→ commit transaction
+→ commit
 ```
-
-The entire refresh operation should be transactional.
-
-Known hardening to add later:
-
-```text
-concurrent refresh race handling
-reuse detection / session revocation on replay
-```
-
-Do not block current progress on distributed locking.
-
----
-
-# 9. Logout
-
-Access JWT contains `sid`.
 
 Logout:
 
 ```text
-POST /api/auth/logout
-→ read sid from authenticated JWT
+JWT.sid
 → revoke Session
-→ revoke refresh tokens belonging to Session
-→ 204 No Content
+→ revoke refresh tokens
+→ 204
 ```
 
-The already-issued access JWT remains cryptographically valid until `exp`.
-
-This is accepted for v1 because the access token is short-lived and no further refresh is possible after session revocation.
+Already-issued access JWT stays valid until its short expiry.
 
 ---
 
-# 10. EA personas
-
-Current table:
+## 9. EA persona
 
 ```text
 ea_personas
 -----------
 uid UUID PK
-user_uid UUID NOT NULL FK
+user_uid UUID NOT NULL
 ea_persona_id BIGINT UNIQUE NOT NULL
 persona_name VARCHAR(50) NULL
 created_at TIMESTAMPTZ NOT NULL
 ```
 
-`ea_persona_id` is the useful stable EA persona identifier from the EA account-info response.
-
-A user may own multiple personas.
-
-Current service direction includes a get-or-create flow with owner validation.
-
-The DB unique constraint on `ea_persona_id` is the final protection against concurrent duplicate creation; application code may catch `DataIntegrityViolationException` after `saveAndFlush()` and re-read the existing row.
-
-Session ↔ EA persona binding can be added when the extension flow needs it; it does not need to block licensing.
+`personaId` is the stable EA-side identifier currently used.
 
 ---
 
-# 11. Licensing
-
-Licensing is its own domain and is independent from authentication and billing.
+## 10. Licensing boundary
 
 ```text
 Authentication != License
 Payment != License
 ```
 
-## `claim_policy`
+Licensing remains provider-independent.
 
-Native PostgreSQL enum:
-
-```text
-SINGLE_USE
-REUSABLE
-```
-
-## `license_types`
+Core model:
 
 ```text
-uid UUID PK
-code VARCHAR(55) UNIQUE NOT NULL
-claim_policy claim_policy NOT NULL
-created_by UUID NOT NULL FK -> users.uid
-created_at TIMESTAMPTZ NOT NULL
+license_types
+license_templates
+licenses
+user_license_claims
 ```
 
-Creation is ADMIN-only.
+`LicenseService` owns license rules.
 
-`created_by` comes from the authenticated admin's `JWT.sub`.
+Billing may call `LicenseService` only after a trusted payment event is verified.
 
-## `license_templates`
-
-```text
-uid UUID PK
-code VARCHAR(55) UNIQUE NOT NULL
-license_type_uid UUID NOT NULL FK -> license_types.uid
-created_by UUID NOT NULL FK -> users.uid
-valid_from TIMESTAMPTZ NOT NULL
-expires_at TIMESTAMPTZ NOT NULL
-created_at TIMESTAMPTZ NOT NULL
-```
-
-Invariant:
-
-```text
-expires_at > valid_from
-```
-
-## `licenses`
-
-Current core:
-
-```text
-uid UUID PK
-user_uid UUID NOT NULL
-license_template_uid UUID NOT NULL
-created_at TIMESTAMPTZ NOT NULL
-revoked_at TIMESTAMPTZ NULL
-```
-
-Invariant:
-
-```text
-revoked_at IS NULL OR revoked_at >= created_at
-```
-
-Effective state:
-
-```text
-revoked_at != null
-→ revoked
-
-now < valid_from
-→ not started
-
-valid_from <= now < expires_at && revoked_at == null
-→ active
-
-now >= expires_at
-→ expired
-```
-
-Do not store duplicated `ACTIVE`/`EXPIRED`.
-
-### License issuance audit — deferred
-
-The license issuer/audit redesign is intentionally deferred.
-
-Current `licenses` remains:
-
-```text
-uid
-user_uid
-license_template_uid
-created_at
-revoked_at
-```
-
-Do not add `issue_source` / issuer fields just to unblock billing. Provider-specific payment identifiers stay in `billing/`.
-
+License issuer/source audit redesign is intentionally deferred.
 
 ---
 
-# 12. Licensing services/controllers
-
-Current project can keep separate services for type/template management:
+## 11. Billing boundary
 
 ```text
-LicenseTypeService
-LicenseTemplateService
-LicenseService
-```
+Paddle
+→ external payment provider
 
-This is reasonable because admin resource management and actual license issuance are distinct operations.
-
-`LicenseTemplateService` may depend on `LicenseTypeService` to reuse its lookup/error behavior.
-
-Admin endpoints:
-
-```text
-POST /api/admin/license-types
-POST /api/admin/license-templates
-POST /api/admin/licenses
-```
-
-All should use:
-
-```java
-@PreAuthorize("hasRole('ADMIN')")
-```
-
-Manual grant target user may come from the request body, but admin actor identity always comes from `JWT.sub`.
-
----
-
-# 13. License issuance
-
-The central operation should be independent of HTTP:
-
-```text
-LicenseService.issueLicense(...)
-```
-
-Transactional flow:
-
-```text
-find user
-→ find template
-→ validate current template window
-→ obtain type
-→ if SINGLE_USE:
-     ensure claim does not already exist
-     create claim
-→ create license
-→ persist
-```
-
-Manual and billing flows must reuse the same domain operation.
-
----
-
-# 14. Billing — current focus
-
-Paddle is the selected v1 provider. Keep billing separate from licensing:
-
-```text
 billing/
-→ checkout/payment/Paddle integration
+→ payment state, product mapping, provider integration
 
 license/
-→ license rules/state
+→ entitlement issuance rules
 ```
 
-Current package direction:
+The browser success page is not authoritative proof of payment.
 
-```text
-billing/
-├── BillingService.java
-├── CheckoutController.java
-├── BillingWebhookController.java
-├── Payment.java
-├── PaymentRepository.java
-├── PaymentStatus.java
-├── dto/
-│   ├── CreateCheckoutRequest.java
-│   └── CreateCheckoutResponse.java
-└── paddle/
-    ├── PaddleClient.java
-    ├── PaddleProperties.java
-    └── PaddleWebhookVerifier.java
-```
-
-Do not keep generic `PaymentProviderClient` / `PaymentProviderWebhookVerifier` abstractions for v1. Introduce an interface only if a second provider creates a real need.
-
-Checkout use case:
-
-```text
-POST /api/billing/checkout
-→ userUid from JWT.sub
-→ resolve internal product
-→ resolve LicenseTemplate + configured Paddle pri_...
-→ create Payment PENDING
-→ create Paddle transaction with Payment.uid in custom_data
-→ receive Paddle txn_... + checkout URL
-→ persist external_transaction_id
-→ return paymentUid + checkoutUrl
-```
-
-`BillingService.createCheckout(...)` owns that full orchestration. It does not merely create the PENDING row.
-
-It must not mark the payment paid or issue a license. Payment confirmation remains webhook-driven:
+Authoritative paid-license flow:
 
 ```text
 Paddle transaction.completed
-→ verify Paddle-Signature against raw body
-→ idempotency check
-→ resolve Payment via correlation data / txn_...
-→ mark Payment PAID
-→ LicenseService issues license
+→ verify Paddle-Signature
+→ webhook idempotency
+→ Payment PAID
+→ LicenseService.issueLicense(...)
 ```
-
-Webhook endpoint does not receive FUT Shadow ADMIN credentials.
-
-Spring Security may `permitAll()` `/api/billing/paddle/webhook` from user JWT auth, but Paddle signature verification is mandatory.
-
-Never activate a license because a browser reaches a checkout success URL.
-
-Use a DB unique Paddle event ID for webhook idempotency, with `external_transaction_id` also unique on Payment.
 
 ---
 
-# 15. Bootstrap
+## 12. HTTP client architecture
 
-Next major runtime endpoint:
-
-```http
-GET /api/bootstrap
-Authorization: Bearer <access JWT>
-```
-
-Purpose:
+Current learning-oriented choice:
 
 ```text
-give the extension everything needed before Start
+PaddleClient
+    ↓
+Spring RestClient
+    ↓
+HttpComponentsClientHttpRequestFactory
+    ↓
+Apache HttpClient 5 classic
+    ↓
+PoolingHttpClientConnectionManager
+    ↓
+network
 ```
 
-Initial checks:
+Why Apache HttpClient 5 here:
 
 ```text
-authenticated user
-license state
-client version
-later device/session policy
-bridge compatibility
+connection pool control
+per-route/total limits
+connect/socket/response/connection-request timeouts
+connection TTL
+idle/expired connection eviction
+TLS/proxy/retry strategies later
 ```
 
-Initial response can carry:
+`RestClient` is synchronous.
 
-```text
-user/account state
-license state
-feature flags
-client version policy
-bridge/bootstrap metadata
-```
+Apache **classic** `HttpClient` is blocking/synchronous.
 
-After bootstrap, the bot's trading loop stays local.
+The caller thread executes the request and waits for the remote response.
+
+The connection pool manages reusable network connections; it is not a worker-thread pool.
+
+Do not create an `ExecutorService` and assume Apache classic requests will use it automatically.
+
+If true async/non-blocking HTTP is desired later, that is a different client stack (`CloseableHttpAsyncClient` / async connection manager, or WebClient/reactive choices).
 
 ---
 
-# 16. Database / Liquibase
+## 13. Database / Liquibase
 
-Liquibase owns schema:
+Liquibase owns schema.
 
 ```properties
 spring.jpa.hibernate.ddl-auto=validate
 spring.liquibase.enabled=true
 ```
 
-JPA annotations describe mapping but do not replace Liquibase constraints.
+JPA annotations map/validate schema but do not replace Liquibase constraints.
 
-Applied migrations are immutable once a DB must be preserved.
+Applied persistent migrations are immutable.
 
-Current local development can still rewrite the initial migration only when the developer intentionally drops/recreates the local DB.
-
-Native PostgreSQL enums are mapped using Hibernate `NAMED_ENUM`.
+During intentionally disposable local development, rewriting an initial migration is acceptable only if the DB is dropped/recreated.
 
 ---
 
-# 17. Error/status conventions
+## 14. Current checkpoint
 
-Typical:
-
-```text
-register success → 201
-login success → 200
-refresh success → 200
-logout success → 204
-
-missing/invalid JWT → 401
-authenticated but forbidden role → 403
-invalid refresh token/session → 401
-duplicate resource/business conflict → 409 where appropriate
-validation failure → 400
-```
-
-Prefer stable machine-readable API error codes for extension logic.
-
----
-
-# 18. Testing
-
-Test levels:
+Confirmed functional enough:
 
 ```text
-unit
-component
-integration
-```
-
-Integration uses PostgreSQL Testcontainers and must not depend on local Postgres.
-
-Testing is temporarily de-prioritized for development speed, but before production prioritize:
-
-```text
-admin authorization
-LicenseService rules
-SINGLE_USE uniqueness
-manual grant
-active license lookup
-bootstrap
-refresh replay/races
-billing webhook verification/idempotency
-```
-
----
-
-# 19. Current implementation checkpoint
-
-Completed/functional enough:
-
-```text
-Spring Boot/Postgres/Liquibase foundation
-register/login
-BCrypt
-JWT issue/validation
-/api/me
-role claim + @PreAuthorize
+auth/register/login
+JWT issuance + Resource Server validation
+role claim + method security
 sessions
-refresh-token creation/hash/rotation
-logout/session refresh revocation
+refresh token hashing/rotation
+logout/revocation
+/api/me
 EA persona foundations
-LicenseType entity/repository/service direction
-LicenseTemplate entity/repository/service direction
-licensing schema foundations
+license type/template foundations
+manual licensing foundations
+Payment schema/entity foundations
+Paddle Sandbox product/price
+manual Paddle Sandbox checkout/transaction test
 ```
 
-Current work:
+Current unfinished area:
 
 ```text
-billing / Paddle sandbox integration
-Payment + PaymentStatus + PaymentRepository
+PaddleClientConfiguration
+→ Apache HttpClient 5 pool/timeouts
+→ RestClient bean wiring
+→ PaddleClient implementation
+```
+
+Next after HTTP client configuration:
+
+```text
+PaymentRepository (if not already created)
+PaddleClient.createTransaction(...)
 BillingService.createCheckout(...)
-PaddleClient
 POST /api/billing/checkout
-signed Paddle webhook after checkout creation works
-```
-
-Licensing/manual-grant work remains usable, but license-issuer audit redesign is intentionally deferred.
-
-Next billing milestone:
-
-```text
-local Payment PENDING
-→ Paddle transaction creation
-→ persist txn_...
-→ return checkout URL
+persist Paddle txn_...
+return checkout URL
 ```
 
 Then:
 
 ```text
-Paddle-Signature verification
+Paddle webhook endpoint
+signature verification
 transaction.completed
-webhook idempotency
+idempotency
 Payment PAID
-webhook → LicenseService
+LicenseService
 ```
 
 ---
 
-# 20. Non-goals for v1
-
-Do not spend time now on:
+## 15. Non-goals now
 
 ```text
 microservices
 Kafka
 Kubernetes
 Redis without demonstrated need
-dedicated OAuth server
 complex RBAC
 instant JWT blacklist
-multi-provider billing abstraction
-full admin dashboard
+multiple payment-provider abstraction
+subscriptions
+large admin dashboard
 distributed locking
+license issuer/audit redesign
+large test pass while feature is moving quickly
 ```
-
-Build the smallest clean system that enforces auth/licensing correctly and keeps the EA hot path local.

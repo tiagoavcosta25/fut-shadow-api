@@ -1,76 +1,109 @@
-# TODO — Current Billing Work
+# TODO — Current Work
 
-## Structure
+## Right now: finish `PaddleHttpClientConfiguration`
 
 ```text
-billing/
-├── BillingService.java
-├── CheckoutController.java
-├── BillingWebhookController.java
-├── Payment.java
-├── PaymentRepository.java
-├── PaymentStatus.java
-├── dto/
-│   ├── CreateCheckoutRequest.java
-│   └── CreateCheckoutResponse.java
-└── paddle/
-    ├── PaddleClient.java
-    ├── PaddleProperties.java
-    └── PaddleWebhookVerifier.java
+[ ] `paddleHttpClient` bean = Apache `CloseableHttpClient`
+[ ] `paddleRestClient` bean = Spring `RestClient`
+[ ] remove duplicate bean name
+[ ] remove unused `paddleExecutor`
+[ ] remove unused imports/parameters
+[ ] configure connection pool
+[ ] configure connect connectionConfiguration
+[ ] configure connection-request connectionConfiguration
+[ ] configure response connectionConfiguration
+[ ] decide socket connectionConfiguration
+[ ] use a sensible connection TTL (minutes, not 5s)
+[ ] idle/expired connection eviction
+[ ] wire `PaddleProperties.baseUrl`
+[ ] wire backend Paddle Authorization header
+[ ] wire `Paddle-Version: 1`
 ```
 
-## `createCheckout(...)`
-
-Owns the whole checkout setup:
+Mental model:
 
 ```text
-JWT.sub userUid
-→ resolve internal product
-→ resolve LicenseTemplate
-→ resolve Paddle pri_...
-→ create + save Payment(PENDING)
-→ PaddleClient.createTransaction(...)
-→ Payment.uid in custom_data
-→ receive txn_... + checkout URL
-→ assign txn_...
-→ persist update
-→ return paymentUid + checkoutUrl
+RestClient
+→ synchronous API
+
+Apache classic HttpClient
+→ synchronous/blocking transport
+
+PoolingHttpClientConnectionManager
+→ network connection pool
+→ NOT a worker-thread pool
+
+custom ExecutorService
+→ not automatically used by classic HttpClient
 ```
 
-It does **not** mark `PAID`, issue a License, or trust a browser success page.
-
-## Now
+## Next: `PaddleClient`
 
 ```text
-[ ] PaymentRepository
-[ ] PaddleProperties
-[ ] PaddleClient
-[ ] BillingService.createCheckout(...)
-[ ] POST /api/billing/checkout
-[ ] save Paddle txn_...
-[ ] return checkoutUrl
-[ ] sandbox checkout works end-to-end
+[ ] create request DTO/record
+[ ] items[0].price_id
+[ ] quantity = 1
+[ ] custom_data.fut_shadow_payment_uid
+[ ] POST /transactions
+[ ] deserialize data.id
+[ ] deserialize data.checkout.url
+[ ] return small CreatedTransaction record
+[ ] happy-path error handling for empty/invalid response
 ```
 
-## Then
+## Then: `BillingService.createCheckout(...)`
 
 ```text
-[ ] POST /api/billing/paddle/webhook
-[ ] verify Paddle-Signature against raw body
-[ ] handle transaction.completed
-[ ] webhook event idempotency
+[ ] authenticated userUid from JWT.sub
+[ ] resolve internal product
+[ ] resolve LicenseTemplate
+[ ] resolve configured Paddle price ID
+[ ] create Payment(PENDING)
+[ ] save Payment
+[ ] call PaddleClient
+[ ] assign txn_...
+[ ] persist update
+[ ] return paymentUid + checkoutUrl
+```
+
+It does NOT:
+
+```text
+mark PAID
+issue License
+trust browser success
+process webhook
+```
+
+## Then: webhook
+
+```text
+[ ] /api/billing/paddle/webhook
+[ ] Paddle-Signature verification against raw body
+[ ] transaction.completed only
+[ ] event idempotency
 [ ] Payment.markAsPaid()
 [ ] LicenseService.issueLicense(...)
+```
+
+## Confirmed already
+
+```text
+[x] Paddle Sandbox account
+[x] Product/price direction: License EA FC 27, one-time, ~EUR 25
+[x] manual Sandbox checkout/transaction works
+[x] Payment schema/entity direction
+[x] Paddle selected as v1 provider
 ```
 
 ## Do not do yet
 
 ```text
-generic PaymentProvider interfaces
+generic multi-provider abstractions
+blind POST retries
+async HTTP just for complexity
 subscriptions
-trials
-yearly plans
-country price overrides
+large FE
 license issuer/audit redesign
-large test pass
+large testing pass
 ```

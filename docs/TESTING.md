@@ -215,7 +215,7 @@ When billing exists:
 
 ```text
 invalid webhook signature rejected
-same external event twice issues one license only
+same Paddle event twice issues one license only
 payment maps to correct internal template
 browser success redirect alone never activates license
 verified payment issues the expected license
@@ -268,3 +268,21 @@ JWT expires
 ```
 
 Keep E2E coverage small and focused on the most valuable user flows.
+
+
+---
+
+## Apache HTTP client tests — later, only if useful
+
+Do not block current implementation on these.
+
+Possible focused tests:
+
+```text
+Paddle 4xx/5xx maps to expected application failure
+connection/request connectionConfiguration produces controlled failure
+Paddle response without transaction id is rejected
+Paddle response without checkout URL is rejected
+```
+
+Do not write tests merely to assert Apache's own connection-pool implementation.

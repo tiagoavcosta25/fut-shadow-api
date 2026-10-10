@@ -1,0 +1,20 @@
+clients:
+  paddle:
+    base-url: https://sandbox-api.paddle.com
+    api-version: 1
+    api-key: ${PADDLE_API_KEY}
+    webhook-secret: ${PADDLE_WEBHOOK_SECRET}
+    ea-fc-27-price-id: ${PADDLE_EA_FC_27_PRICE_ID}
+
+    http-client-configuration:
+      timeout-configuration:
+        ttl: 5m
+        connect: 5s
+        connection-request: 5s
+        response: 10s
+        idle-timeout: 30s
+        idle-eviction: 30s
+
+      connection-pool-configuration:
+        max-total: 20
+        max-per-route: 20

@@ -224,4 +224,4 @@ additional licensing provenance model
 subscription-specific entitlement redesign
 ```
 
-After the first one-time Paddle payment flow works, return to remaining active-license/bootstrap integration as needed.
+After the first backend-driven one-time Paddle payment flow works, connect verified payment completion to `LicenseService`, then return to remaining active-license/bootstrap integration as needed.
