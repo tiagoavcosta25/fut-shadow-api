@@ -1,3 +1,10 @@
+server:
+  port: 8443
+  ssl:
+    enabled: true
+    certificate: classpath:certs/localhost.pem
+    certificate-private-key: classpath:certs/localhost-key.pem
+
 spring:
   application:
     name: fut-shadow-api
@@ -26,9 +33,15 @@ security:
   refresh-token:
     expiration: 30d
 
-
 management:
   endpoints:
     web:
       exposure:
         include: health
+
+billing:
+  paddle:
+    base-url: https://sandbox-api.paddle.com
+    api-key: ${PADDLE_API_KEY}
+    webhook-secret: ${PADDLE_WEBHOOK_SECRET}
+    ea-fc-27-price-id: ${PADDLE_EA_FC_27_PRICE_ID}

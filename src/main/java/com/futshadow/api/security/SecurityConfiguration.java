@@ -36,6 +36,7 @@ public class SecurityConfiguration {
                         .dispatcherTypeMatchers(ERROR).permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/pay.htm").permitAll()
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 ->
