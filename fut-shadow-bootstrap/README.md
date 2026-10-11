@@ -15,12 +15,14 @@ Current flow:
 ```text
 GET /api/bootstrap
 → resolve JWT user
-→ active license lookup
+→ LicensingFacade.findActiveLicense(...)
 → licensed=true|false
 ```
 
 ## Boundary
 
-`bootstrap` composes state from other modules; it should not reimplement their domain rules.
+`bootstrap` composes stable APIs from other modules; it should not reimplement their domain rules or import their JPA entities/internal services.
+
+For licensing it depends on `licensing.api.*` only.
 
 Later it may compose EA/config/release-compatibility data as those features are added.

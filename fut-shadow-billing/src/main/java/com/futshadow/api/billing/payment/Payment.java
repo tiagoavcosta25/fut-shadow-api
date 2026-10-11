@@ -1,6 +1,5 @@
 package com.futshadow.api.billing.payment;
 
-import com.futshadow.api.licensing.template.LicenseTemplate;
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -27,9 +26,8 @@ public class Payment {
     @Column(name = "external_transaction_id", length = 128, unique = true)
     private String externalTransactionId;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "license_template_uid", nullable = false)
-    private LicenseTemplate licenseTemplate;
+    @Column(name = "license_template_uid", nullable = false)
+    private UUID licenseTemplateUid;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
@@ -47,11 +45,11 @@ public class Payment {
     public Payment(
             final UUID userUid,
             final String provider,
-            final LicenseTemplate licenseTemplate
+            final UUID licenseTemplateUid
     ) {
         this.userUid = requireNonNull(userUid);
         this.provider = requireNonNull(provider);
-        this.licenseTemplate = requireNonNull(licenseTemplate);
+        this.licenseTemplateUid = requireNonNull(licenseTemplateUid);
         this.paymentStatus = PaymentStatus.PENDING;
         this.createdAt = Instant.now();
     }
@@ -72,8 +70,8 @@ public class Payment {
         return externalTransactionId;
     }
 
-    public LicenseTemplate getLicenseTemplate() {
-        return licenseTemplate;
+    public UUID getLicenseTemplateUid() {
+        return licenseTemplateUid;
     }
 
     public PaymentStatus getPaymentStatus() {
@@ -120,6 +118,7 @@ public class Payment {
                 ", userUid=" + userUid +
                 ", provider='" + provider + '\'' +
                 ", externalTransactionId='" + externalTransactionId + '\'' +
+                ", licenseTemplateUid=" + licenseTemplateUid +
                 ", paymentStatus=" + paymentStatus +
                 ", createdAt=" + createdAt +
                 ", paidAt=" + paidAt +

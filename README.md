@@ -35,6 +35,17 @@ app       → all modules
 
 `fut-shadow-app` is the only executable Spring Boot module. The other modules are library JARs.
 
+Application boundary convention:
+
+```text
+Repository → JPA entity
+Service    → DTO/result/primitive/void
+Controller → same-module Service directly
+Other module → module Facade/API → Service
+```
+
+Entities stay inside persistence/use-case implementation. A controller may reuse a service result as its HTTP response when the shape and semantics are identical; do not create duplicate DTOs only for layering symmetry.
+
 See:
 
 - `docs/ARCHITECTURE.md` — module boundaries and architecture rules

@@ -1,8 +1,8 @@
 package com.futshadow.api.licensing.license;
 
+import com.futshadow.api.licensing.api.IssuedLicense;
 import com.futshadow.api.shared.web.ApiController;
 import com.futshadow.api.licensing.license.dto.ManualIssueLicenseRequest;
-import com.futshadow.api.licensing.license.dto.ManualIssueLicenseResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,19 +21,13 @@ public class LicenseController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/license")
-    public ResponseEntity<ManualIssueLicenseResponse> issueLicense(
+    public ResponseEntity<IssuedLicense> issueLicense(
             @Valid @RequestBody final ManualIssueLicenseRequest request
     ) {
-        final License license = licenseService.issueLicense(request.userUid(), request.licenseCode());
-        final ManualIssueLicenseResponse response =
-                new ManualIssueLicenseResponse(
-                        license.getUid(),
-                        license.getLicenseTemplate().getCode(),
-                        license.getCreatedAt()
-                );
+        final IssuedLicense issuedLicense = licenseService.issueLicense(request.userUid(), request.licenseCode());
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body(response);
+                .body(issuedLicense);
     }
 }

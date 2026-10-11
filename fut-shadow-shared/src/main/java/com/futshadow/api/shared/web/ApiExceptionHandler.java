@@ -1,7 +1,6 @@
 package com.futshadow.api.shared.web;
 
 import com.futshadow.api.shared.exception.CodedException;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -34,17 +33,6 @@ public class ApiExceptionHandler {
                 .body(Map.of(
                         "code", "VALIDATION_FAILED",
                         "errors", errors
-                ));
-    }
-
-    @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<?> handleDataIntegrityViolationException(
-            final DataIntegrityViolationException ex
-    ) {
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(Map.of(
-                        "code", "DATA_INTEGRITY_EXCEPTION"
                 ));
     }
 

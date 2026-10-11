@@ -9,7 +9,54 @@ Authentication != License
 Payment != License
 ```
 
-`LicenseService` owns entitlement issuance/lookup rules. Billing calls it only after trusted payment completion.
+Licensing owns entitlement issuance and lookup rules. Billing can request issuance only after trusted payment completion.
+
+Other Maven modules enter licensing through:
+
+```text
+com.futshadow.api.licensing.api.LicensingFacade
+```
+
+Licensing's own controllers call the relevant licensing service directly; the facade is an inter-module boundary, not an extra controller layer.
+
+## Internal shape
+
+```text
+licensing/
+├── api/
+│   ├── LicensingFacade
+│   ├── ActiveLicense
+│   ├── IssuedLicense
+│   └── LicenseTemplateRef
+├── license/
+├── template/
+└── claim/
+```
+
+Target data flow:
+
+```text
+LicenseController
+→ LicenseService
+→ repositories/entities
+→ IssuedLicense / ActiveLicense
+```
+
+and across modules:
+
+```text
+Billing / Bootstrap
+→ LicensingFacade
+→ LicenseService / LicenseTemplateService
+→ repositories/entities
+→ licensing.api contracts
+```
+
+JPA entities stay inside the licensing implementation. Application-facing service methods return DTO/results. Repositories return entities.
+
+A licensing service may use another licensing repository directly when it needs that entity for a use case. For example, `LicenseService` may load a `LicenseTemplate` through `LicenseTemplateRepository`; do not add a `Resolver` layer solely to wrap that lookup.
+
+If a repeated business rule later becomes genuinely complex, extract a policy/domain component then rather than pre-building one now.
 
 ## Current model
 
@@ -63,30 +110,65 @@ AND now < template.expires_at
 
 Do not persist redundant `ACTIVE` / `EXPIRED` state.
 
+## Service contracts
+
+The target service boundary is:
+
+```text
+Repository → JPA entity
+Service    → result/DTO
+Controller → service result (or HTTP DTO if representation differs)
+Facade     → service result for other Maven modules
+```
+
+Expected licensing results include:
+
+```text
+IssuedLicense
+ActiveLicense
+LicenseTemplateRef
+LicenseTemplateDetails
+```
+
+If a service result exactly matches the required HTTP JSON, the controller may return it directly. Do not duplicate it as an identical `*Response` record.
+
+For the current ADMIN template-creation endpoint, `LicenseTemplateService.createLicenseTemplate(...)` returns `LicenseTemplateDetails`, and `LicenseTemplateController` returns that record directly. There is no separate `CreateLicenseTemplateResponse` while the HTTP shape is intentionally identical.
+
 ## Issuance
 
-Core operation:
+Target public operations:
 
 ```java
-License issueLicense(
+IssuedLicense issueLicense(
     UUID userUid,
     String licenseTemplateCode
 )
 ```
 
-Current flow:
+and:
+
+```java
+IssuedLicense issueLicense(
+    UUID userUid,
+    UUID licenseTemplateUid
+)
+```
+
+Internal flow:
 
 ```text
-ensure user exists
-→ find LicenseTemplate by code
+load LicenseTemplate entity
+→ ensure user exists
 → claim (user, template)
-→ create License
+→ create License entity
 → persist
+→ map to IssuedLicense
+→ return DTO/result
 ```
 
 Claim creation and license creation participate in the same transaction.
 
-Current issuance does not independently reject a template merely because the current clock is outside its validity window; the validity window is applied by active-license lookup.
+Current issuance does not independently reject a template merely because the current clock is outside its validity window; the validity window is applied by active-license lookup. Do not change this as part of the architecture cleanup unless product behavior explicitly requires it.
 
 ## Active-license lookup
 
@@ -98,7 +180,38 @@ The query uses:
 JOIN FETCH licenseTemplate
 ```
 
-because callers such as bootstrap immediately need template code/window data.
+so the service can build `ActiveLicense` while still inside its read transaction. Callers receive the result record, not the `License` JPA entity.
+
+## Facade
+
+`LicensingFacade` is intentionally thin and exists for Maven/module isolation.
+
+Examples:
+
+```text
+CheckoutService
+→ LicensingFacade.findTemplate(...)
+
+PaymentCompletionService
+→ LicensingFacade.issueLicense(...)
+
+BootstrapService
+→ LicensingFacade.findActiveLicense(...)
+```
+
+Billing/bootstrap should not import:
+
+```text
+licensing.license.*
+licensing.template.*
+licensing.claim.*
+```
+
+They may import contracts/facade from:
+
+```text
+licensing.api.*
+```
 
 ## ADMIN endpoints
 
@@ -116,6 +229,8 @@ POST /api/admin/license
 ADMIN only
 ```
 
+Controllers remain in licensing and call licensing services directly.
+
 The template `created_by` value comes from the authenticated admin JWT subject.
 
 ## Paid license flow
@@ -127,10 +242,13 @@ checkout
 → signature verified
 → payment completion idempotency
 → Payment PAID
-→ LicenseService.issueLicense(...)
+→ LicensingFacade.issueLicense(...)
+→ LicenseService
 ```
 
 Provider-specific IDs remain in billing. `licenses` do not contain Paddle transaction IDs.
+
+The payment-completion transaction is allowed to encompass licensing issuance through Spring's default transaction propagation.
 
 ## Bootstrap
 
@@ -146,8 +264,8 @@ Current response shape:
 {
   "licensed": true,
   "license": {
-    "uid": "license-uuid",
-    "code": "EA_FC_27_LICENSE",
+    "uid": "license-uid",
+    "templateCode": "EA_FC_27_LICENSE",
     "validFrom": "...",
     "expiresAt": "..."
   }
@@ -165,13 +283,16 @@ Without an active license:
 
 No active entitlement is a normal authenticated application state, so bootstrap returns `200` rather than using `403` for that case.
 
-## Current package shape
+## Transaction convention
 
-```text
-licensing/
-├── template/
-├── claim/
-└── license/
+Use:
+
+```java
+org.springframework.transaction.annotation.Transactional
 ```
+
+Write use cases use `@Transactional`; read use cases use `@Transactional(readOnly = true)`.
+
+Mapping from `License` / `LicenseTemplate` entities to API/application results happens before the transaction returns.
 
 Keep Paddle/provider concerns out of this module.

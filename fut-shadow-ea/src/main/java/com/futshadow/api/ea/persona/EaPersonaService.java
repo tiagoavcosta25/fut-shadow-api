@@ -1,8 +1,8 @@
 package com.futshadow.api.ea.persona;
 
 import com.futshadow.api.ea.persona.exception.EaPersonaAlreadyLinkedException;
-import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 import java.util.UUID;

@@ -13,9 +13,9 @@ import com.futshadow.api.identity.refresh.dto.CreatedRefreshToken;
 import com.futshadow.api.identity.refresh.exception.InvalidRefreshTokenException;
 import com.futshadow.api.identity.user.User;
 import com.futshadow.api.identity.user.UserRepository;
-import jakarta.transaction.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Locale;

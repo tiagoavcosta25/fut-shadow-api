@@ -1,8 +1,12 @@
 package com.futshadow.api.licensing.template;
 
-import com.futshadow.api.shared.exception.ResourceNotFoundException;
+import com.futshadow.api.licensing.api.LicenseTemplateRef;
 import com.futshadow.api.licensing.template.dto.CreateLicenseTemplateRequest;
+import com.futshadow.api.licensing.template.dto.LicenseTemplateDetails;
+import com.futshadow.api.licensing.template.mapper.LicenseTemplateMapper;
+import com.futshadow.api.shared.exception.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
@@ -15,7 +19,8 @@ public class LicenseTemplateService {
         this.licenseTemplateRepository = licenseTemplateRepository;
     }
 
-    public LicenseTemplate createLicenseTemplate(
+    @Transactional
+    public LicenseTemplateDetails createLicenseTemplate(
             final UUID userUid,
             final CreateLicenseTemplateRequest request
     ) {
@@ -27,14 +32,18 @@ public class LicenseTemplateService {
                         request.expiresAt()
                 );
 
-        return licenseTemplateRepository.save(licenseTemplate);
+        final LicenseTemplate savedTemplate = licenseTemplateRepository.save(licenseTemplate);
 
-
+        return LicenseTemplateMapper.toDetails(savedTemplate);
     }
 
-    public LicenseTemplate findByCode(final String code) {
-        return licenseTemplateRepository
-                .findByCode(code)
-                .orElseThrow(ResourceNotFoundException::new);
+    @Transactional(readOnly = true)
+    public LicenseTemplateRef findTemplateRefByCode(final String code) {
+        final LicenseTemplate template =
+                licenseTemplateRepository
+                        .findByCode(code)
+                        .orElseThrow(ResourceNotFoundException::new);
+
+        return LicenseTemplateMapper.toRef(template);
     }
 }

@@ -1,8 +1,8 @@
 package com.futshadow.api.licensing.template;
 
+import com.futshadow.api.licensing.template.dto.LicenseTemplateDetails;
 import com.futshadow.api.shared.web.ApiController;
 import com.futshadow.api.licensing.template.dto.CreateLicenseTemplateRequest;
-import com.futshadow.api.licensing.template.dto.CreateLicenseTemplateResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,23 +26,15 @@ public class LicenseTemplateController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/license-template")
-    public ResponseEntity<CreateLicenseTemplateResponse> createLicenseTemplate(
+    public ResponseEntity<LicenseTemplateDetails> createLicenseTemplate(
             @AuthenticationPrincipal final Jwt jwt,
             @Valid @RequestBody final CreateLicenseTemplateRequest request
     ) {
         final UUID userUid = UUID.fromString(Objects.requireNonNull(jwt.getSubject()));
-        final LicenseTemplate licenseTemplate = licenseTemplateService.createLicenseTemplate(userUid, request);
-
-        final CreateLicenseTemplateResponse response = new CreateLicenseTemplateResponse(
-                licenseTemplate.getUid(),
-                licenseTemplate.getCode(),
-                licenseTemplate.getValidFrom(),
-                licenseTemplate.getExpiresAt(),
-                licenseTemplate.getCreatedAt()
-        );
+        final LicenseTemplateDetails templateDetails = licenseTemplateService.createLicenseTemplate(userUid, request);
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body(response);
+                .body(templateDetails);
     }
 }

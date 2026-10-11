@@ -27,7 +27,7 @@ checkout
 → transaction.completed webhook
 → verified signature
 → Payment PAID
-→ LicenseService.issueLicense(...)
+→ LicensingFacade.issueLicense(...)
 ```
 
 ## Boundary
@@ -38,6 +38,10 @@ billing
 
 licensing
 → entitlement rules + issuance
+
+cross-module call
+→ billing uses licensing.api.LicensingFacade + licensing API records
+→ billing does not import licensing JPA entities/internal services
 ```
 
 The browser/payment-page success state is **not** authoritative proof of payment.
@@ -110,7 +114,7 @@ Current orchestration:
 
 ```text
 BillingProduct
-→ resolve LicenseTemplate
+→ LicensingFacade.findTemplate(...) → LicenseTemplateRef
 → resolve configured Paddle price ID
 → PaymentService.createPending(...)
 → local Payment.uid exists
@@ -191,7 +195,8 @@ reserve external event_id
 → load Payment by custom_data payment UID
 → verify Paddle transaction ID == Payment.externalTransactionId
 → Payment.markAsPaid()
-→ LicenseService.issueLicense(...)
+→ LicensingFacade.issueLicense(...)
+→ LicenseService participates through Spring REQUIRED propagation
 → commit
 ```
 

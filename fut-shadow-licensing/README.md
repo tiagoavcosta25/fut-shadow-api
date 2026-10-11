@@ -19,3 +19,20 @@ Current issuance is limited to one claim per `(user, license template)` by the d
 `licensing` does not know Paddle or payment-provider IDs.
 
 Billing may request license issuance only after trusted payment completion.
+
+Cross-module consumers use `com.futshadow.api.licensing.api.LicensingFacade` and the records under `licensing.api`; they do not import licensing JPA entities, repositories or internal services.
+
+Licensing controllers call licensing services directly. The facade is an inter-module boundary, not an extra controller layer.
+
+## Service/persistence convention
+
+```text
+Repository → JPA entity
+Service    → DTO/result
+Controller → Service
+Other module → LicensingFacade → Service
+```
+
+A service may use multiple repositories inside this Maven module when a use case needs multiple entities. Do not add resolver/loader wrappers for simple lookups.
+
+Use-case transactions live on services, and entity-to-result mapping happens before the service returns.

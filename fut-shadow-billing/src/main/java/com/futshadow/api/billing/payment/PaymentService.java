@@ -1,9 +1,9 @@
 package com.futshadow.api.billing.payment;
 
+import com.futshadow.api.licensing.api.LicenseTemplateRef;
 import com.futshadow.api.shared.exception.ResourceNotFoundException;
-import com.futshadow.api.licensing.template.LicenseTemplate;
-import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
@@ -19,10 +19,10 @@ public class PaymentService {
     @Transactional
     public Payment createPending(
             final UUID userUid,
-            final LicenseTemplate template
+            final LicenseTemplateRef templateRef
     ) {
         return paymentRepository.save(
-                new Payment(userUid, "paddle", template)
+                new Payment(userUid, "paddle", templateRef.uid())
         );
     }
 

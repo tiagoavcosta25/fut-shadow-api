@@ -32,13 +32,11 @@ public class UserLicenseClaim implements Persistable<UserLicenseClaimId> {
 
     public UserLicenseClaim(
             final UUID userUid,
-            final LicenseTemplate licenseTemplate
+            final UUID licenseTemplateUid
     ) {
-        this.licenseTemplate = requireNonNull(licenseTemplate);
-
         this.id = new UserLicenseClaimId(
                 requireNonNull(userUid),
-                requireNonNull(licenseTemplate.getUid())
+                requireNonNull(licenseTemplateUid)
         );
 
         this.claimedAt = Instant.now();

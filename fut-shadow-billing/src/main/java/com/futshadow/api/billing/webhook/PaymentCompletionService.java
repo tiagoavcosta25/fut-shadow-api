@@ -2,9 +2,9 @@ package com.futshadow.api.billing.webhook;
 
 import com.futshadow.api.billing.payment.Payment;
 import com.futshadow.api.billing.payment.PaymentService;
-import com.futshadow.api.licensing.license.LicenseService;
-import jakarta.transaction.Transactional;
+import com.futshadow.api.licensing.api.LicensingFacade;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
@@ -13,16 +13,16 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class PaymentCompletionService {
 
-    private final LicenseService licenseService;
+    private final LicensingFacade licensingFacade;
     private final PaymentService paymentService;
     private final ProcessedWebhookEventRepository webhookEventRepository;
 
     public PaymentCompletionService(
-            final LicenseService licenseService,
+            final LicensingFacade licensingFacade,
             final PaymentService paymentService,
             final ProcessedWebhookEventRepository webhookEventRepository
     ) {
-        this.licenseService = licenseService;
+        this.licensingFacade = licensingFacade;
         this.paymentService = paymentService;
         this.webhookEventRepository = webhookEventRepository;
     }
@@ -49,9 +49,9 @@ public class PaymentCompletionService {
 
         payment.markAsPaid();
 
-        licenseService.issueLicense(
+        licensingFacade.issueLicense(
                 payment.getUserUid(),
-                payment.getLicenseTemplate().getCode()
+                payment.getLicenseTemplateUid()
         );
     }
 }

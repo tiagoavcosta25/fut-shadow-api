@@ -1,11 +1,11 @@
-package com.futshadow.api.licensing.license.dto;
+package com.futshadow.api.licensing.api;
 
 import java.time.Instant;
 import java.util.UUID;
 
-public record LicenseLookupResponse(
+public record ActiveLicense(
         UUID uid,
-        String code,
+        String templateCode,
         Instant validFrom,
         Instant expiresAt
 ) {}
