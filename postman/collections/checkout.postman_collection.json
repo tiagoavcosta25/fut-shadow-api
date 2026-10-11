@@ -1,0 +1,78 @@
+{
+  "info": {
+    "_postman_id": "e4a73e50-05dd-4ffc-83a4-62866cae2a36",
+    "name": "checkout",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "25233866"
+  },
+  "item": [
+    {
+      "name": "Checkout Success / 403",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n    \"billingProduct\": \"EA_FC_27_LICENSE\"\r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base.endpoint}}/api/billing/checkout",
+          "host": [
+            "{{base.endpoint}}"
+          ],
+          "path": [
+            "api",
+            "billing",
+            "checkout"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Create License 401",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\r\n    \"userUid\": \"6f7a8cac-7c0d-4624-a1c0-174985d81cfd\",\r\n    \"licenseTemplateCode\": \"YEARLY_26_27\"\r\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base.endpoint}}/api/admin/license",
+          "host": [
+            "{{base.endpoint}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "license"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}

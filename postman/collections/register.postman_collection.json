@@ -7,7 +7,7 @@
   },
   "item": [
     {
-      "name": "Success / Email Exists",
+      "name": "Register Success / Email Exists",
       "request": {
         "method": "POST",
         "header": [],
