@@ -9,11 +9,9 @@ Authentication != License
 Payment != License
 ```
 
-`LicenseService` owns license issuance/validation rules.
+`LicenseService` owns license issuance and active-license rules.
 
-Billing may trigger a license issuance only after a trusted payment event is confirmed.
-
----
+Billing may trigger license issuance only after a trusted payment event is confirmed.
 
 ## Current model
 
@@ -27,9 +25,8 @@ created_by UUID NOT NULL
 created_at TIMESTAMPTZ NOT NULL
 ```
 
-`claim_policy`:
-
 ```text
+claim_policy:
 SINGLE_USE
 REUSABLE
 ```
@@ -70,7 +67,7 @@ AND now >= template.valid_from
 AND now < template.expires_at
 ```
 
-Do not persist duplicate `ACTIVE` / `EXPIRED` state.
+Do not persist redundant `ACTIVE` / `EXPIRED` state.
 
 ### `user_license_claims`
 
@@ -83,16 +80,14 @@ Only used for `SINGLE_USE`.
 
 For `REUSABLE`, do not create a permanent claim row.
 
----
+## LicenseService
 
-## `LicenseService`
-
-Core domain operation should remain independent from controllers and Paddle:
+Core provider-independent operation:
 
 ```java
 License issueLicense(
-        UUID userUid,
-        String templateCode
+    UUID userUid,
+    String templateCode
 )
 ```
 
@@ -101,7 +96,7 @@ Core transaction:
 ```text
 find target user
 → find LicenseTemplate
-→ ensure current template validity window
+→ validate current template window
 → obtain LicenseType
 → if SINGLE_USE:
      check claim
@@ -110,11 +105,95 @@ find target user
 → persist
 ```
 
-Claim creation + License creation should commit atomically.
+Claim creation + License creation must commit atomically.
 
-The DB composite PK on `user_license_claims` remains the final uniqueness guarantee for `SINGLE_USE`.
+The DB composite PK on `user_license_claims` is the final uniqueness guarantee for `SINGLE_USE`.
 
----
+## Active-license lookup
+
+Current bootstrap path uses:
+
+```text
+LicenseService.findActiveLicense(userUid)
+```
+
+The lookup must apply the active-license rule:
+
+```text
+revoked_at IS NULL
+AND now >= license_template.valid_from
+AND now < license_template.expires_at
+```
+
+The bootstrap needs fields from `LicenseTemplate`, so the lookup should ensure the template is available while mapping the response.
+
+A query-specific `JOIN FETCH` is a good fit when the relationship is otherwise `LAZY`:
+
+```text
+License relationship default
+→ LAZY
+
+active-license bootstrap query
+→ fetch License + LicenseTemplate together
+```
+
+Do not switch the association globally to `EAGER` just to serve bootstrap.
+
+## Bootstrap
+
+Current endpoint:
+
+```text
+GET /api/bootstrap
+Authorization: Bearer <access JWT>
+```
+
+The controller derives:
+
+```text
+JWT.sub
+→ userUid
+```
+
+and delegates to `BootstrapService`.
+
+Current response direction:
+
+```json
+{
+  "licensed": true,
+  "license": {
+    "uid": "...",
+    "templateCode": "EA_FC_27_LICENSE",
+    "validFrom": "...",
+    "expiresAt": "..."
+  }
+}
+```
+
+No active license:
+
+```json
+{
+  "licensed": false,
+  "license": null
+}
+```
+
+No-license is not an authentication failure.
+
+```text
+invalid/missing JWT
+→ 401
+
+valid JWT + no active entitlement
+→ 200 + licensed=false
+
+valid JWT + active entitlement
+→ 200 + licensed=true
+```
+
+The bootstrap will later become the extension startup gate.
 
 ## Manual ADMIN grant
 
@@ -132,21 +211,17 @@ target userUid
 licenseTemplateCode
 ```
 
-Authorization is handled by:
+Authorization:
 
 ```java
 @PreAuthorize("hasRole('ADMIN')")
 ```
 
-The request must never be allowed to choose its own role/authority.
-
-The issuer/audit redesign is intentionally deferred. Do not add `LicenseIssueSource` merely to unblock current billing.
-
----
+Issuer/audit redesign remains deferred.
 
 ## Paid license flow
 
-A paid license is not created because the browser says payment succeeded.
+A paid license is **not** created because the browser says payment succeeded.
 
 Correct flow:
 
@@ -156,7 +231,7 @@ user starts checkout
 → Paddle handles payment
 → Paddle transaction.completed webhook
 → signature verified
-→ billing idempotency
+→ billing event idempotency
 → Payment marked PAID
 → LicenseService.issueLicense(...)
 ```
@@ -164,8 +239,6 @@ user starts checkout
 Provider-specific IDs stay in `billing/`.
 
 `licenses` must not contain Paddle transaction IDs.
-
----
 
 ## Package direction
 
@@ -192,11 +265,14 @@ user_license_claim/
 ├── UserLicenseClaim.java
 ├── UserLicenseClaimId.java
 └── UserLicenseClaimRepository.java
+
+bootstrap/
+├── BootstrapController.java
+├── BootstrapService.java
+└── dto/
 ```
 
 Keep dependencies straightforward rather than forcing every licensing concept into one package.
-
----
 
 ## JPA / PostgreSQL enum mapping
 
@@ -210,18 +286,23 @@ For native PostgreSQL enums:
 
 Liquibase owns the schema; Hibernate validates it.
 
----
-
 ## Current status
 
-Keep the existing manual licensing flow usable while Paddle billing is implemented.
+Functional enough:
+
+```text
+license types/templates
+manual ADMIN issuance
+SINGLE_USE / REUSABLE rules
+paid license issuance from verified Paddle webhook
+active-license lookup
+GET /api/bootstrap
+```
 
 Deferred:
 
 ```text
 license issuer/source audit redesign
-additional licensing provenance model
+additional provenance model
 subscription-specific entitlement redesign
 ```
-
-After the first backend-driven one-time Paddle payment flow works, connect verified payment completion to `LicenseService`, then return to remaining active-license/bootstrap integration as needed.

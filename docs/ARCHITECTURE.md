@@ -1,12 +1,10 @@
-# FUT Shadow Backend/API Architecture — Current
+# FUT Shadow Backend/API Architecture
 
 ## Purpose
 
 Stable architecture reference for FUT Shadow.
 
-For a new AI/dev session, read `NEXT_CHAT_HANDOFF.md` first because it also contains the current conversational state and unfinished code review.
-
----
+For the exact current work order, read `ROADMAP.md`.
 
 ## 1. System shape
 
@@ -15,8 +13,7 @@ Browser Extension
     ↓ HTTPS for auth/bootstrap/config/billing setup
 Spring Boot modular monolith
     ↓
-PostgreSQL
-+ Liquibase
+PostgreSQL + Liquibase
 ```
 
 Critical performance rule:
@@ -26,9 +23,7 @@ The backend must never add meaningful latency to:
 EA search response → candidate decision → bid/buy call
 ```
 
-The trading hot path stays local to the extension/client.
-
----
+Trading latency-sensitive logic stays local to the extension/client.
 
 ## 2. Stack
 
@@ -42,10 +37,14 @@ Liquibase
 Maven
 Docker / Docker Compose
 Testcontainers
+```
 
-HTTP integration:
+Outbound HTTP:
+
+```text
 Spring RestClient
-Apache HttpClient 5 classic/blocking transport
+→ Apache HttpClient 5 classic
+→ PoolingHttpClientConnectionManager
 ```
 
 Authentication:
@@ -58,16 +57,21 @@ HS256 currently
 
 Do not add a custom JWT filter or JJWT without a concrete need.
 
----
-
 ## 3. Architecture style
 
 Use a modular monolith with package-by-domain.
+
+Current main shape:
 
 ```text
 com.futshadow.api/
 ├── auth/
 ├── billing/
+│   ├── dto/
+│   └── paddle/
+├── bootstrap/
+├── client/
+│   └── dto/
 ├── common/
 │   └── web/
 ├── ea_persona/
@@ -75,38 +79,24 @@ com.futshadow.api/
 ├── license_type/
 ├── license_template/
 ├── security/
-│   ├── jwt/
-│   ├── refresh_token/
-│   ├── session/
-│   └── token/
 ├── session/
 ├── user/
+├── user_license_claim/
 └── FutShadowApiApplication.java
 ```
 
-Billing direction:
+The generic `client/` package may contain reusable transport configuration such as:
 
 ```text
-billing/
-├── BillingService.java
-├── CheckoutController.java
-├── BillingWebhookController.java
-├── Payment.java
-├── PaymentRepository.java
-├── PaymentStatus.java
-├── dto/
-└── paddle/
-    ├── PaddleClient.java
-    ├── PaddleClientConfiguration.java
-    ├── PaddleProperties.java
-    └── PaddleWebhookVerifier.java
+ClientConfiguration
+HttpClientConfiguration
+ConnectionConfiguration / timeout configuration
+ConnectionPoolConfiguration
 ```
 
-There may also be a generic `clients/` package for reusable HTTP transport configuration/helpers, but do not move Paddle-specific behavior there.
+Provider-specific behavior stays in `billing/paddle/`.
 
 Do not create Maven submodules or microservices.
-
----
 
 ## 4. API routing
 
@@ -116,13 +106,13 @@ Example:
 
 ```java
 @ApiController
-@RequestMapping("/auth")
+@GetMapping("/bootstrap")
 ```
 
-is exposed as:
+is externally:
 
 ```text
-/api/auth/...
+GET /api/bootstrap
 ```
 
 Actuator remains:
@@ -132,8 +122,6 @@ Actuator remains:
 ```
 
 Security matchers must use externally visible `/api/...` paths.
-
----
 
 ## 5. Users and roles
 
@@ -155,8 +143,6 @@ Normal registration always creates `USER`.
 Never accept role from the registration body.
 
 PostgreSQL native enums use Hibernate `NAMED_ENUM`.
-
----
 
 ## 6. Authentication
 
@@ -193,11 +179,9 @@ Claims:
 }
 ```
 
-Spring Security Resource Server validates signature, issuer, and timestamps before controllers run.
+Spring Security Resource Server validates signature, issuer and timestamps before controllers run.
 
-Do not manually check `jwt.getExpiresAt()` in controllers.
-
----
+Do not manually check JWT expiry in controllers.
 
 ## 7. Admin authorization
 
@@ -207,10 +191,10 @@ Method security:
 @EnableMethodSecurity
 ```
 
-JWT role mapping:
+Role mapping:
 
 ```text
-role=ADMIN
+JWT role=ADMIN
 → ROLE_ADMIN
 → @PreAuthorize("hasRole('ADMIN')")
 ```
@@ -227,23 +211,9 @@ valid ADMIN → method runs
 
 Short-lived JWT role staleness is accepted for v1.
 
----
-
 ## 8. Sessions and refresh tokens
 
-Session:
-
-```text
-uid UUID PK
-user_uid UUID NOT NULL
-user_agent VARCHAR(512) NULL
-ip_address VARCHAR(45) NULL
-created_at TIMESTAMPTZ NOT NULL
-expires_at TIMESTAMPTZ NOT NULL
-revoked_at TIMESTAMPTZ NULL
-```
-
-Target session lifetime:
+Session lifetime target:
 
 ```text
 ~30 days
@@ -255,19 +225,6 @@ Refresh token:
 opaque cryptographically random token
 raw token → client only
 SHA-256 hash → DB only
-```
-
-```text
-refresh_tokens
---------------
-uid UUID PK
-session_uid UUID FK NOT NULL
-token_hash VARCHAR(64) UNIQUE NOT NULL
-created_at TIMESTAMPTZ NOT NULL
-expires_at TIMESTAMPTZ NOT NULL
-used_at TIMESTAMPTZ NULL
-revoked_at TIMESTAMPTZ NULL
-replaced_by_uid UUID NULL
 ```
 
 Rotation:
@@ -295,23 +252,21 @@ JWT.sid
 
 Already-issued access JWT stays valid until its short expiry.
 
----
-
 ## 9. EA persona
 
+Stable EA-side identifier:
+
 ```text
-ea_personas
------------
-uid UUID PK
-user_uid UUID NOT NULL
-ea_persona_id BIGINT UNIQUE NOT NULL
-persona_name VARCHAR(50) NULL
-created_at TIMESTAMPTZ NOT NULL
+personaId
 ```
 
-`personaId` is the stable EA-side identifier currently used.
+Database type:
 
----
+```text
+BIGINT
+```
+
+Race hardening remains deferred until there is a concrete need.
 
 ## 10. Licensing boundary
 
@@ -331,13 +286,9 @@ licenses
 user_license_claims
 ```
 
-`LicenseService` owns license rules.
+`LicenseService` owns license issuance and active-license rules.
 
-Billing may call `LicenseService` only after a trusted payment event is verified.
-
-License issuer/source audit redesign is intentionally deferred.
-
----
+Billing may call `LicenseService` only after a trusted payment event has been verified.
 
 ## 11. Billing boundary
 
@@ -346,10 +297,14 @@ Paddle
 → external payment provider
 
 billing/
-→ payment state, product mapping, provider integration
+→ payment state
+→ internal product mapping
+→ Paddle integration
+→ webhook processing
 
 license/
-→ entitlement issuance rules
+→ entitlement rules
+→ license issuance
 ```
 
 The browser success page is not authoritative proof of payment.
@@ -358,17 +313,52 @@ Authoritative paid-license flow:
 
 ```text
 Paddle transaction.completed
-→ verify Paddle-Signature
-→ webhook idempotency
+→ verify Paddle-Signature against raw body
+→ event idempotency
+→ resolve Payment
 → Payment PAID
 → LicenseService.issueLicense(...)
 ```
 
----
+## 12. Billing transaction boundaries
 
-## 12. HTTP client architecture
+Checkout creation deliberately avoids holding one DB transaction open across the remote Paddle call.
 
-Current learning-oriented choice:
+```text
+TX 1
+→ create local Payment PENDING
+→ commit
+
+HTTP
+→ PaddleClient.createTransaction(...)
+
+TX 2
+→ assign external txn_...
+→ commit
+```
+
+This leaves a local `Payment.uid` available as the correlation key sent in:
+
+```text
+custom_data.fut_shadow_payment_uid
+```
+
+Webhook handling is different: it is local DB/domain work and should be atomic.
+
+```text
+@Transactional
+reserve/process event id
+→ validate Payment ↔ Paddle transaction
+→ mark Payment PAID
+→ issue License
+→ commit
+```
+
+If later domain work fails, the whole webhook-processing transaction rolls back.
+
+## 13. HTTP client architecture
+
+Current structure:
 
 ```text
 PaddleClient
@@ -384,32 +374,61 @@ PoolingHttpClientConnectionManager
 network
 ```
 
-Why Apache HttpClient 5 here:
+`RestClient` and Apache classic `HttpClient` are synchronous/blocking.
+
+The caller thread performs the remote request and waits for Paddle.
+
+The connection pool manages reusable network connections; it is **not** a worker-thread pool.
+
+Do not add a custom `ExecutorService` assuming Apache classic requests will use it automatically.
+
+Reusable transport configuration lives in `client/`.
+
+Paddle-specific configuration stays in `billing/paddle/`:
 
 ```text
-connection pool control
-per-route/total limits
-connect/socket/response/connection-request timeouts
-connection TTL
-idle/expired connection eviction
-TLS/proxy/retry strategies later
+base URL
+Authorization header
+Paddle API version/header
+Paddle request/response DTOs
+webhook signature verification
 ```
 
-`RestClient` is synchronous.
+Do not add blind automatic retries to `POST /transactions` without a deliberate idempotency/reconciliation strategy.
 
-Apache **classic** `HttpClient` is blocking/synchronous.
+## 14. Bootstrap
 
-The caller thread executes the request and waits for the remote response.
+Current bootstrap endpoint:
 
-The connection pool manages reusable network connections; it is not a worker-thread pool.
+```text
+GET /api/bootstrap
+```
 
-Do not create an `ExecutorService` and assume Apache classic requests will use it automatically.
+It derives the user from the access JWT and asks licensing for an active license.
 
-If true async/non-blocking HTTP is desired later, that is a different client stack (`CloseableHttpAsyncClient` / async connection manager, or WebClient/reactive choices).
+Current contract direction:
 
----
+```text
+authenticated but unlicensed
+→ 200 + licensed=false
 
-## 13. Database / Liquibase
+authenticated + active license
+→ 200 + licensed=true + license details
+```
+
+A license is active only when:
+
+```text
+revoked_at == null
+AND now >= template.valid_from
+AND now < template.expires_at
+```
+
+Do not persist redundant `ACTIVE` / `EXPIRED` state.
+
+The bootstrap will later become the extension startup/config boundary, but the backend still stays outside the EA trading hot path.
+
+## 15. Database / Liquibase
 
 Liquibase owns schema.
 
@@ -422,64 +441,42 @@ JPA annotations map/validate schema but do not replace Liquibase constraints.
 
 Applied persistent migrations are immutable.
 
-During intentionally disposable local development, rewriting an initial migration is acceptable only if the DB is dropped/recreated.
+Concurrency-sensitive uniqueness must ultimately be backed by DB constraints.
 
----
+## 16. Current implementation snapshot
 
-## 14. Current checkpoint
-
-Confirmed functional enough:
+Functional enough:
 
 ```text
 auth/register/login
 JWT issuance + Resource Server validation
-role claim + method security
+roles + method security
 sessions
 refresh token hashing/rotation
 logout/revocation
 /api/me
 EA persona foundations
 license type/template foundations
-manual licensing foundations
-Payment schema/entity foundations
-Paddle Sandbox product/price
-manual Paddle Sandbox checkout/transaction test
-```
-
-Current unfinished area:
-
-```text
-PaddleClientConfiguration
-→ Apache HttpClient 5 pool/timeouts
-→ RestClient bean wiring
-→ PaddleClient implementation
-```
-
-Next after HTTP client configuration:
-
-```text
-PaymentRepository (if not already created)
-PaddleClient.createTransaction(...)
-BillingService.createCheckout(...)
-POST /api/billing/checkout
-persist Paddle txn_...
-return checkout URL
-```
-
-Then:
-
-```text
+manual license issuance
+active-license lookup
+GET /api/bootstrap
+Payment schema/entity
+generic Apache HTTP client configuration
+Paddle RestClient/PaddleClient
+backend-driven Paddle Sandbox checkout
+Payment PENDING → Paddle txn_... mapping
 Paddle webhook endpoint
-signature verification
-transaction.completed
-idempotency
+Paddle-Signature verification
+transaction.completed processing
+event-id idempotency
 Payment PAID
-LicenseService
+LicenseService issuance from verified payment
+local Cloudflare Quick Tunnel webhook testing
 ```
 
----
+Current focus is **backend cleanup/structure improvements before connecting the extension to bootstrap**.
 
-## 15. Non-goals now
+## 17. Non-goals now
 
 ```text
 microservices
@@ -493,5 +490,8 @@ subscriptions
 large admin dashboard
 distributed locking
 license issuer/audit redesign
-large test pass while feature is moving quickly
+large frontend
+full async HTTP rewrite
+blind POST retries
+large test pass while implementation is still moving quickly
 ```

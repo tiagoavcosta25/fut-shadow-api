@@ -2,25 +2,28 @@
 
 Backend/API for **FUT Shadow**, a browser extension for the EA Sports FC Ultimate Team Web App.
 
-The backend handles authentication, sessions, licensing, billing and application/bootstrap data. It is intentionally kept **out of the EA search → decision → bid/buy hot path**.
+The backend handles authentication, sessions, licensing, billing and bootstrap/config data. It is intentionally kept **out of the EA search → decision → bid/buy hot path**.
 
 ## Stack
 
 - Java 21
-- Spring Boot
-- Spring Security
+- Spring Boot 4.x
+- Spring Security 7.x
 - Spring Data JPA / Hibernate
 - PostgreSQL
 - Liquibase
 - Maven
 - Docker / Docker Compose
-- JUnit / Mockito
 - Testcontainers
 - Paddle Billing
+- Spring `RestClient`
+- Apache HttpClient 5 classic
 
 ## Architecture
 
-FUT Shadow uses a **modular monolith** organized by domain.
+FUT Shadow is a **modular monolith** organized by domain.
+
+Main areas:
 
 ```text
 src/main/java/com/futshadow/api/
@@ -28,6 +31,9 @@ src/main/java/com/futshadow/api/
 ├── billing/
 │   ├── dto/
 │   └── paddle/
+├── bootstrap/
+├── client/
+│   └── dto/
 ├── common/
 ├── ea_persona/
 ├── license/
@@ -39,12 +45,15 @@ src/main/java/com/futshadow/api/
 └── user_license_claim/
 ```
 
-Liquibase owns the database schema.
+See:
 
-```properties
-spring.jpa.hibernate.ddl-auto=validate
-spring.liquibase.enabled=true
-```
+- `docs/ARCHITECTURE.md` — stable architecture and current implementation snapshot
+- `docs/BILLING_PADDLE.md` — Paddle checkout/webhook flow
+- `docs/LICENSING.md` — licensing rules and bootstrap entitlement lookup
+- `docs/ROADMAP.md` — current work and next milestones
+- `docs/TESTING.md` — testing structure and priorities
+
+There is intentionally no separate handoff or TODO document. `docs/ROADMAP.md` is the current checkpoint.
 
 ## Local requirements
 
@@ -81,17 +90,11 @@ docker compose down -v
 
 > `down -v` deletes local PostgreSQL data.
 
-## Local HTTPS certificates
+## Local HTTPS
 
 The Paddle sandbox checkout page uses HTTPS locally.
 
-Create the certificate directory.
-
-### macOS / Linux
-
-```bash
-mkdir -p src/main/resources/certs
-```
+Create the certificate directory:
 
 ### Windows PowerShell
 
@@ -105,24 +108,13 @@ Install the local `mkcert` CA:
 mkcert -install
 ```
 
-Generate certificates for localhost.
-
-### macOS / Linux
-
-```bash
-mkcert \
-  -cert-file src/main/resources/certs/localhost.pem \
-  -key-file src/main/resources/certs/localhost-key.pem \
-  localhost 127.0.0.1 ::1
-```
-
-### Windows PowerShell
+Generate localhost certificates:
 
 ```powershell
 mkcert -cert-file src/main/resources/certs/localhost.pem -key-file src/main/resources/certs/localhost-key.pem localhost 127.0.0.1 ::1
 ```
 
-Configure Spring Boot:
+Spring Boot:
 
 ```yaml
 server:
@@ -141,7 +133,7 @@ src/main/resources/certs/
 
 ## Environment variables
 
-Current security/billing configuration uses environment variables such as:
+Current security/billing configuration uses values such as:
 
 ```text
 JWT_SECRET
@@ -150,17 +142,20 @@ PADDLE_WEBHOOK_SECRET
 PADDLE_EA_FC_27_PRICE_ID
 ```
 
-`PADDLE_API_KEY` is backend-only.
+Important:
 
-The Paddle.js client-side token (`test_...` in sandbox) may be used by the browser payment page and is **not** the Paddle API key.
+```text
+PADDLE_API_KEY
+→ backend-only Paddle API key
 
-## Run the application
-
-### macOS / Linux
-
-```bash
-./mvnw spring-boot:run
+Paddle.js client-side token
+→ browser-only token
+→ not the Paddle API key
 ```
+
+For the current backend checkout flow, the Paddle API key only needs the permissions required to create transactions.
+
+## Run
 
 ### Windows
 
@@ -168,29 +163,21 @@ The Paddle.js client-side token (`test_...` in sandbox) may be used by the brows
 mvnw.cmd spring-boot:run
 ```
 
-With local HTTPS enabled:
+Local base URL:
 
 ```text
 https://localhost:8443
 ```
 
-Health check:
+Health:
 
 ```text
 GET https://localhost:8443/actuator/health
 ```
 
-Expected response:
-
-```json
-{
-  "status": "UP"
-}
-```
-
 ## Paddle sandbox payment page
 
-The minimal local Paddle.js page lives under:
+Minimal local payment page:
 
 ```text
 src/main/resources/static/pay.html
@@ -202,117 +189,83 @@ Local URL:
 https://localhost:8443/pay.html
 ```
 
-Use this as the Paddle Sandbox default payment link:
-
-```text
-https://localhost:8443/pay.html
-```
-
-The route should be public in Spring Security:
+The route should be public:
 
 ```java
 .requestMatchers("/pay.html").permitAll()
 ```
 
-Paddle webhook endpoint:
+## Paddle webhook endpoint
 
 ```text
 POST /api/billing/paddle/webhook
 ```
 
-This route does not use FUT Shadow user/admin JWT authentication. Paddle webhook signature verification is required.
-
-## Local Paddle webhooks with Cloudflare Tunnel
-
-Paddle cannot send webhooks directly to `localhost`. During local development, use a temporary Cloudflare Quick Tunnel to expose the local HTTPS server through a public `trycloudflare.com` URL. Quick Tunnels are for development/testing only and the generated URL stops working when the `cloudflared` process is stopped.
-
-### Install `cloudflared` on Windows
-
-Download `cloudflared.exe` from the official Cloudflare downloads page and place it in a fixed directory, for example:
-
-```text
-C:\Tools\cloudflared\cloudflared.exe
-```
-
-Add that directory to the current user's `PATH` from PowerShell:
-
-```bash
-[Environment]::SetEnvironmentVariable(
-    "Path",
-    [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\cloudflared",
-    "User"
-)
-```
-
-Open a new terminal and verify the installation:
-
-```bash
-cloudflared --version
-```
-
-Official downloads:
-
-```text
-https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
-```
-
-### Start a temporary webhook tunnel
-
-With FUT Shadow running locally on HTTPS port `8443`:
-
-```bash
-cloudflared tunnel --url https://localhost:8443
-```
-
-`cloudflared` prints a temporary public URL similar to:
-
-```text
-https://random-words.trycloudflare.com
-```
-
-Configure the Paddle Sandbox notification destination with:
-
-```text
-https://random-words.trycloudflare.com/api/billing/paddle/webhook
-```
-
-The request path is forwarded as-is:
-
-```text
-Paddle
-  -> https://random-words.trycloudflare.com/api/billing/paddle/webhook
-  -> Cloudflare Tunnel
-  -> https://localhost:8443/api/billing/paddle/webhook
-  -> BillingWebhookController
-```
-
-If `cloudflared` cannot trust the local HTTPS certificate, fix the local CA trust first. As a temporary development-only fallback:
-
-```bash
-cloudflared tunnel --url https://localhost:8443 --no-tls-verify
-```
-
-Do not use `--no-tls-verify` for production tunnels.
-
-When creating the Paddle notification destination, copy its webhook secret into:
-
-```text
-PADDLE_WEBHOOK_SECRET
-```
-
-The webhook route should be public to FUT Shadow JWT authentication:
+This route does **not** use FUT Shadow user/admin JWT authentication.
 
 ```java
 .requestMatchers("/api/billing/paddle/webhook").permitAll()
 ```
 
-The request must still be authenticated by verifying Paddle's `Paddle-Signature` against the raw request body before processing the event.
+It is trusted only after `Paddle-Signature` is verified against the **raw request body** using `PADDLE_WEBHOOK_SECRET`.
 
-Because Quick Tunnel URLs are temporary, update the Paddle Sandbox destination whenever a new `trycloudflare.com` URL is generated.
+## Local Paddle webhooks with Cloudflare Quick Tunnel
+
+Paddle cannot post directly to `localhost`.
+
+On Windows, place `cloudflared.exe` somewhere stable, for example:
+
+```text
+C:\Tools\cloudflared\cloudflared.exe
+```
+
+Add that directory to the user `PATH`, then verify:
+
+```powershell
+cloudflared --version
+```
+
+With the API running on HTTPS port `8443`:
+
+```powershell
+cloudflared tunnel --url https://localhost:8443
+```
+
+If local certificate trust prevents the tunnel from reaching the origin, temporary development fallback:
+
+```powershell
+cloudflared tunnel --url https://localhost:8443 --no-tls-verify
+```
+
+The command prints a temporary URL such as:
+
+```text
+https://random-words.trycloudflare.com
+```
+
+Configure the Paddle Sandbox notification destination as:
+
+```text
+https://random-words.trycloudflare.com/api/billing/paddle/webhook
+```
+
+For the current flow:
+
+```text
+notification type: Webhook
+usage type: Both
+event: transaction.completed
+```
+
+Copy the destination secret into:
+
+```text
+PADDLE_WEBHOOK_SECRET
+```
+
+Quick Tunnel URLs are temporary and stop working when the `cloudflared` process stops.
 
 ## Paddle sandbox test card
-
-For a basic sandbox checkout:
 
 ```text
 Card number: 4242 4242 4242 4242
@@ -321,57 +274,26 @@ CVV: 100
 Name: any name
 ```
 
-After payment, confirm the transaction appears in the Paddle Sandbox dashboard.
-
 ## Database migrations
 
-Liquibase changelogs live under:
+Liquibase owns the schema.
 
-```text
-src/main/resources/db/changelog/
-├── db.changelog-master.yaml
-└── changes/
+```properties
+spring.jpa.hibernate.ddl-auto=validate
+spring.liquibase.enabled=true
 ```
 
-Applied migrations should be treated as immutable once the database must be preserved.
-
-For new schema changes, add a new changelog file instead of editing an already-applied migration.
+Applied persistent migrations are immutable. Add a new changelog for schema changes instead of editing an already-applied migration.
 
 ## Tests
 
-Run the normal test suite:
-
-### macOS / Linux
-
-```bash
-./mvnw test
-```
-
-### Windows
+Normal suite:
 
 ```powershell
 mvnw.cmd test
 ```
 
-Run unit tests:
-
-```bash
-./mvnw test -Dgroups=unit
-```
-
-Run component tests:
-
-```bash
-./mvnw test -Dgroups=component
-```
-
-Run integration tests:
-
-```bash
-./mvnw test -Dtest=*IT -Dgroups=integration
-```
-
-Windows:
+Integration tests:
 
 ```powershell
 mvnw.cmd test -Dtest=*IT -Dgroups=integration
@@ -380,14 +302,6 @@ mvnw.cmd test -Dtest=*IT -Dgroups=integration
 Integration tests use PostgreSQL through Testcontainers, so Docker must be running.
 
 ## Build
-
-### macOS / Linux
-
-```bash
-./mvnw clean install
-```
-
-### Windows
 
 ```powershell
 mvnw.cmd clean install

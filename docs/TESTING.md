@@ -1,18 +1,16 @@
 # FUT Shadow — Testing Guide
 
-## Current development note
+## Current development stance
 
-Testing is still part of the intended architecture, but current development is temporarily prioritizing feature velocity.
+Testing is part of the intended architecture, but feature/structure velocity is still prioritized.
 
-Do not delete the testing structure. Resume coverage around the critical licensing/bootstrap/security flows before production.
-
----
+Do not delete the test structure. Resume focused coverage around critical security, licensing, billing and bootstrap flows before production.
 
 ## Test levels
 
 ### Unit
 
-Isolated class/business-rule tests.
+Isolated business-rule tests.
 
 Best targets:
 
@@ -22,10 +20,9 @@ JwtService
 SessionService
 RefreshTokenService
 LicenseService
-license claim policy
+Payment entity state transitions
+PaddleWebhookVerifier
 ```
-
-No Spring context, PostgreSQL or Docker required.
 
 Examples:
 
@@ -35,18 +32,20 @@ refresh token state rules
 expired license inactive
 SINGLE_USE second claim rejected
 REUSABLE does not create permanent claim
+Payment PENDING → PAID rules
+invalid webhook signature rejected
 ```
 
 ### Component
 
-Spring slice/controller tests, normally with `@WebMvcTest`.
+Spring controller/slice tests, normally with `@WebMvcTest`.
 
 Best targets:
 
 ```text
 routing
 request validation
-JSON
+JSON mapping
 status codes
 Spring Security authorization
 ```
@@ -54,9 +53,11 @@ Spring Security authorization
 Examples:
 
 ```text
-/admin/license-types with USER → 403
-/admin/license-types with ADMIN → allowed
+USER on ADMIN endpoint → 403
+ADMIN on ADMIN endpoint → allowed
 invalid request → 400
+/api/bootstrap without JWT → 401
+webhook route does not require FUT Shadow JWT
 ```
 
 ### Integration
@@ -75,12 +76,12 @@ license claim persistence
 manual ADMIN grant
 active-license query
 bootstrap
-webhook idempotency later
+payment persistence
+webhook idempotency
+verified payment → license issuance
 ```
 
-Integration tests should never depend on the developer's manually installed/local PostgreSQL.
-
----
+Integration tests should never depend on the developer's manually installed PostgreSQL.
 
 ## Current structure
 
@@ -109,20 +110,18 @@ Naming:
 → integration
 ```
 
----
-
 ## Commands
 
 Windows:
 
-```text
+```powershell
 mvnw.cmd test
 mvnw.cmd test -Dgroups=unit
 mvnw.cmd test -Dgroups=component
 mvnw.cmd test -Dtest=*IT -Dgroups=integration
 ```
 
-Possible later convention with Maven Failsafe:
+Possible later convention:
 
 ```text
 mvn test
@@ -131,8 +130,6 @@ mvn test
 mvn verify
 → unit + component + integration
 ```
-
----
 
 ## Testcontainers pattern
 
@@ -162,11 +159,9 @@ Liquibase
 PostgreSQL
 ```
 
----
+## Security priorities
 
-## Security test priorities
-
-Before production, verify:
+Before production:
 
 ```text
 public auth routes stay public
@@ -178,11 +173,9 @@ revoked session cannot refresh
 logout revokes refresh capability
 ```
 
-Remember: existing access JWTs remain valid until their short expiry after logout unless a future stateful revocation mechanism is added.
+Existing access JWTs remain valid until their short expiry after logout unless a future stateful revocation mechanism is added.
 
----
-
-## Licensing test priorities
+## Licensing priorities
 
 Unit:
 
@@ -190,7 +183,7 @@ Unit:
 template outside validity window rejected
 SINGLE_USE first issuance succeeds
 SINGLE_USE second issuance rejected
-REUSABLE issuance behavior correct
+REUSABLE behavior correct
 revoked license inactive
 active state derived from template + revoked_at
 ```
@@ -201,33 +194,45 @@ Integration:
 composite claim PK enforces uniqueness
 native PostgreSQL enums map correctly
 manual ADMIN grant persists license
-created_by points to authenticated admin
-license issuance persistence remains correct
+paid flow persists exactly one license
+active-license query returns correct template/window
 ```
 
-Concurrency-sensitive uniqueness should ultimately be backed by DB constraints, not only `exists(...)` checks.
+Concurrency-sensitive uniqueness must be backed by DB constraints, not only `exists(...)` checks.
 
----
+## Billing/webhook priorities
 
-## Billing test priorities — when billing tests resume
-
-When billing exists:
+High priority:
 
 ```text
-invalid webhook signature rejected
-same Paddle event twice issues one license only
-payment maps to correct internal template
+invalid Paddle signature rejected
+malformed Paddle-Signature rejected
+non-transaction.completed event ignored safely
+same Paddle event delivered twice issues one license only
+two concurrent copies of the same event do not issue two licenses
+Paddle transaction ID must match Payment.externalTransactionId
+payment maps to correct internal LicenseTemplate
 browser success redirect alone never activates license
-verified payment issues the expected license
+verified transaction.completed marks Payment PAID
+verified transaction.completed issues expected license
 ```
 
-Webhook idempotency is a high-priority integration test because providers may redeliver events.
+Webhook idempotency is especially important because providers may redeliver events.
 
----
+## Bootstrap priorities
 
-## Smoke tests
+```text
+missing/invalid JWT → 401
+valid user without active license → 200 + licensed=false
+valid user with active license → 200 + licensed=true
+expired template → licensed=false
+revoked license → licensed=false
+template validFrom/expiresAt boundaries behave correctly
+```
 
-Useful manual checks during fast development:
+## Smoke tests during fast development
+
+Useful manual checks:
 
 ```text
 /actuator/health
@@ -239,16 +244,15 @@ logout
 ADMIN creates license type
 ADMIN creates license template
 ADMIN manually issues license
-active-license lookup
+POST /api/billing/checkout
+Paddle checkout opens
+Paddle webhook reaches local tunnel
+Payment becomes PAID
+license is issued
+GET /api/bootstrap returns licensed=true
 ```
 
-Smoke tests can be manual while the feature is moving quickly; automate critical behavior later.
-
----
-
-## E2E later
-
-Once the extension is connected:
+## E2E once extension is connected
 
 ```text
 extension login
@@ -267,22 +271,27 @@ JWT expires
 → bootstrap continues working
 ```
 
-Keep E2E coverage small and focused on the most valuable user flows.
-
-
----
-
-## Apache HTTP client tests — later, only if useful
-
-Do not block current implementation on these.
-
-Possible focused tests:
+Also cover the purchase transition:
 
 ```text
-Paddle 4xx/5xx maps to expected application failure
-connection/request connectionConfiguration produces controlled failure
+bootstrap licensed=false
+→ checkout
+→ Paddle payment
+→ webhook
+→ bootstrap licensed=true
+```
+
+Keep E2E coverage small and focused on the most valuable user flows.
+
+## Apache HTTP client tests — only if useful
+
+Do not test Apache's own pooling implementation.
+
+Potential focused tests:
+
+```text
+Paddle 4xx/5xx maps to controlled application failure
+connection/request timeout produces controlled failure
 Paddle response without transaction id is rejected
 Paddle response without checkout URL is rejected
 ```
-
-Do not write tests merely to assert Apache's own connection-pool implementation.
