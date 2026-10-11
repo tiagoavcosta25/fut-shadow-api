@@ -2,70 +2,67 @@
 
 ## Current state
 
-Provider:
+Current provider/environment:
 
 ```text
 Paddle Billing
-```
-
-Environment:
-
-```text
 Paddle Sandbox
 ```
 
-Commercial product:
+Current product:
 
 ```text
-License EA FC 27
-~EUR 25
+EA_FC_27_LICENSE
 one-time payment
 quantity 1
 ```
 
-The v1 backend-driven purchase flow is functional:
+The backend-driven flow is functional end to end:
 
 ```text
-POST /api/billing/checkout
-→ local Payment PENDING
+checkout
+→ Payment PENDING
 → Paddle transaction
 → checkout URL
-→ user pays
-→ Paddle transaction.completed webhook
-→ signature verification
-→ idempotent processing
+→ transaction.completed webhook
+→ verified signature
 → Payment PAID
 → LicenseService.issueLicense(...)
 ```
 
-The browser success page is **not** payment proof.
+## Boundary
 
-## Package direction
+```text
+billing
+→ payment state + provider integration
 
-Current billing responsibilities are split roughly as:
+licensing
+→ entitlement rules + issuance
+```
+
+The browser/payment-page success state is **not** authoritative proof of payment.
+
+Only a trusted Paddle webhook may complete the paid-license flow.
+
+## Package shape
 
 ```text
 billing/
-├── BillingService.java
-├── PaymentService.java
-├── CheckoutController.java
-├── BillingWebhookController.java
-├── Payment.java
-├── PaymentRepository.java
-├── PaymentStatus.java
-├── ProcessedWebhookEvent.java
-├── ProcessedWebhookEventRepository.java
-├── dto/
+├── checkout/
+├── payment/
+├── webhook/
 └── paddle/
-    ├── PaddleClient.java
-    ├── PaddleClientImpl.java
-    ├── PaddleClientConfiguration.java
-    ├── PaddleProperties.java
-    ├── PaddleWebhookVerifier.java
-    └── dto/
+    ├── client/
+    │   └── dto/
+    ├── config/
+    └── webhook/
+        ├── dto/
+        └── exception/
 ```
 
-There is no generic multi-provider framework.
+Outbound Paddle API details stay under `paddle/client`; inbound Paddle webhook protocol details stay under `paddle/webhook`.
+
+Internal payment-completion logic lives under `billing/webhook` and consumes an internal `PaymentCompletionCommand` rather than Paddle DTOs.
 
 ## Payment model
 
@@ -82,422 +79,167 @@ created_at TIMESTAMPTZ NOT NULL
 paid_at TIMESTAMPTZ NULL
 ```
 
+Statuses:
+
 ```text
-payment_status:
 PENDING
 PAID
 FAILED
 REFUNDED
 ```
 
-`external_transaction_id` is nullable because the local row is created before Paddle returns a transaction ID:
+Current implemented state transition:
 
 ```text
-create local Payment PENDING
-→ obtain Payment.uid
-→ create Paddle transaction
-→ Paddle returns txn_...
-→ persist external_transaction_id
+PENDING → PAID
 ```
 
-## Payment entity behavior
+`external_transaction_id` is nullable because the local payment is created before the remote Paddle transaction exists.
 
-Constructor:
+## Checkout flow
+
+Endpoint:
 
 ```text
-requires userUid/provider/licenseTemplate
-status = PENDING
-createdAt = now
+POST /api/billing/checkout
 ```
 
-`assignExternalTransactionId(...)`:
+The authenticated user is taken from JWT `sub`. The client sends an internal `BillingProduct`, not a Paddle price ID.
 
-```text
-non-null
-only once
-```
-
-`markAsPaid()`:
-
-```text
-already PAID → idempotent return
-only PENDING may transition to PAID
-sets paidAt + status
-```
-
-Avoid traversing lazy `LicenseTemplate` in `toString()`.
-
-## Internal product mapping
-
-The extension/client sends an internal product only:
-
-```text
-EA_FC_27_LICENSE
-```
-
-The backend resolves:
+Current orchestration:
 
 ```text
 BillingProduct
-→ LicenseTemplate code
-→ configured Paddle price ID
-```
-
-Never accept arbitrary Paddle `price_id` from the extension.
-
-## Checkout use case
-
-Boundary:
-
-```java
-createCheckout(UUID userUid, BillingProduct product)
-```
-
-`userUid` comes from authenticated `JWT.sub`.
-
-Flow:
-
-```text
-resolve LicenseTemplate
+→ resolve LicenseTemplate
 → resolve configured Paddle price ID
 → PaymentService.createPending(...)
-→ local Payment committed
+→ local Payment.uid exists
 → PaddleClient.createTransaction(paymentUid, priceId)
-→ receive txn_... + checkout URL
+→ custom_data.fut_shadow_payment_uid = Payment.uid
+→ Paddle returns txn_... + checkout URL
 → PaymentService.assignExternalTransactionId(...)
-→ return paymentUid + checkoutUrl
+→ return paymentUid + checkout URL
 ```
 
-It does **not**:
+`CheckoutService` does not hold one database transaction open across the Paddle HTTP request. Local persistence is committed through the transactional `PaymentService` calls before/after the remote call.
+
+Do not add blind automatic retries to `POST /transactions`: a lost response after Paddle creates a transaction can otherwise create duplicates.
+
+## Paddle HTTP client
+
+Configuration prefix:
 
 ```text
-mark Payment PAID
-issue License
-trust browser success
-process webhook
+clients.paddle
 ```
 
-Successful result:
+Current local Sandbox config includes:
 
 ```text
-Payment.status = PENDING
-Payment.externalTransactionId = txn_...
-Payment.paidAt = null
+base URL: https://sandbox-api.paddle.com
+Paddle-Version: 1
+connect timeout: 5s
+connection-request timeout: 5s
+response timeout: 10s
+connection TTL: 5m
+idle timeout: 30s
+idle eviction: 30s
+pool max total: 20
+pool max per route: 20
 ```
 
-## Transaction boundary for checkout
-
-Do not keep one DB transaction open while waiting on Paddle.
-
-```text
-TX 1
-→ create Payment PENDING
-→ commit
-
-remote Paddle HTTP call
-
-TX 2
-→ attach txn_...
-→ commit
-```
-
-This intentionally leaves a local Payment if the remote flow becomes uncertain.
-
-Do not add blind retries to `POST /transactions`.
-
-Failure case:
-
-```text
-Paddle creates transaction
-→ response is lost
-→ blind retry
-→ possible duplicate Paddle transaction
-```
-
-Reconciliation/retry strategy can be designed later if required.
-
-## PaddleClient
-
-Responsibility:
-
-```text
-createTransaction(paymentUid, priceId)
-→ POST /transactions
-→ deserialize response
-→ return transactionId + checkoutUrl
-```
-
-It must not know:
-
-```text
-PaymentRepository
-LicenseService
-LicenseTemplateService
-user business rules
-```
-
-Conceptual request:
-
-```http
-POST /transactions
-Authorization: Bearer <PADDLE_API_KEY>
-Content-Type: application/json
-```
-
-Body:
-
-```json
-{
-  "items": [
-    {
-      "price_id": "pri_...",
-      "quantity": 1
-    }
-  ],
-  "custom_data": {
-    "fut_shadow_payment_uid": "internal-payment-uuid"
-  }
-}
-```
-
-Useful response fields:
-
-```text
-data.id
-→ txn_...
-
-data.checkout.url
-→ checkout URL
-```
-
-## HTTP client structure
-
-High level:
+Transport stack:
 
 ```text
 PaddleClient
 → Spring RestClient
 → Apache HttpClient 5 classic
-→ connection pool
 ```
 
-Reusable transport setup is extracted under `client/`.
+The API key is sent as backend-only bearer authentication.
 
-Configuration groups are bound from Spring configuration into records using `Duration` and pool-limit values, then converted into Apache types.
+## Webhook flow
 
-Relevant concerns:
-
-```text
-connect timeout
-connection-request timeout
-response timeout
-connection TTL
-idle timeout
-idle eviction
-max total connections
-max connections per route
-```
-
-Current mental model:
-
-```text
-RestClient
-→ application HTTP API
-
-Apache classic HttpClient
-→ blocking transport
-
-PoolingHttpClientConnectionManager
-→ network connection pool
-→ NOT worker-thread pool
-```
-
-## Paddle properties
-
-Current shape includes provider values such as:
-
-```text
-clients.paddle.base-url
-clients.paddle.api-key
-clients.paddle.webhook-secret
-clients.paddle.ea-fc-27-price-id
-clients.paddle.http-client-configuration...
-```
-
-Keep Apache-specific classes out of `PaddleProperties`; bind durations as `java.time.Duration`.
-
-API key is backend-only.
-
-Paddle client-side token is separate and only for Paddle.js/browser use.
-
-## Webhook endpoint
+Endpoint:
 
 ```text
 POST /api/billing/paddle/webhook
 ```
 
-The endpoint is public relative to FUT Shadow JWT auth:
+It is `permitAll()` only with respect to FUT Shadow JWT authentication. Authenticity comes from Paddle signature verification.
 
-```java
-.requestMatchers("/api/billing/paddle/webhook").permitAll()
-```
-
-That does **not** mean the event is trusted.
-
-Trust boundary:
+Current flow:
 
 ```text
-raw request body
-+
-Paddle-Signature
-+
-PADDLE_WEBHOOK_SECRET
+raw body + Paddle-Signature
 → PaddleWebhookVerifier
+→ deserialize PaddleWebhookEvent
+→ ignore event types other than transaction.completed
+→ PaddleWebhookAdapter
+→ PaymentCompletionCommand
+→ PaymentCompletionService.complete(...)
 ```
 
-Only after successful verification should the body be deserialized.
+The verifier signs/verifies the **raw request body** and currently enforces a five-second timestamp tolerance.
 
-## PaddleWebhookVerifier
+## Payment completion and idempotency
 
-Responsibility:
-
-```text
-parse Paddle-Signature
-→ obtain timestamp + signature
-→ validate timestamp tolerance
-→ HMAC-SHA256(timestamp + ":" + rawBody)
-→ constant-time compare
-→ valid / reject
-```
-
-The raw body must not be parsed and reserialized before verification.
-
-## transaction.completed
-
-Current event of interest:
+`PaymentCompletionService.complete(...)` runs in one database transaction:
 
 ```text
-transaction.completed
-```
-
-Controller flow:
-
-```text
-receive raw body + Paddle-Signature
-→ verify signature
-→ parse JSON with Jackson
-→ non-transaction.completed → 200 / ignore
-→ transaction.completed → BillingService.handleTransactionCompleted(...)
-```
-
-## Idempotency
-
-Paddle supplies an `event_id`.
-
-That ID is the webhook idempotency key.
-
-Normal redelivery:
-
-```text
-event already recorded
-→ return without issuing another license
-```
-
-Final uniqueness guarantee:
-
-```text
-processed event id
-→ DB primary key / unique constraint
-```
-
-This is important because two copies of the same event may race and both observe an initial `exists=false`.
-
-Current processing should keep:
-
-```text
-event reservation / persistence
-Payment.markAsPaid()
-LicenseService.issueLicense(...)
-```
-
-inside the same DB transaction so either all of it commits or all of it rolls back.
-
-Concurrency handling may later be simplified with a PostgreSQL `INSERT ... ON CONFLICT DO NOTHING` reservation if desired.
-
-## Payment ↔ Paddle correlation
-
-Checkout sends:
-
-```text
-custom_data.fut_shadow_payment_uid = Payment.uid
-```
-
-When the webhook arrives:
-
-```text
-custom_data paymentUid
-→ resolve local Payment
-
-Paddle event transaction.id
-→ must equal Payment.externalTransactionId
-```
-
-Do not trust only one of those values.
-
-## License issuance boundary
-
-Verified paid flow:
-
-```text
-transaction.completed
-→ valid Paddle signature
-→ event idempotency
-→ resolve and validate Payment
+reserve external event_id
+→ load Payment by custom_data payment UID
+→ verify Paddle transaction ID == Payment.externalTransactionId
 → Payment.markAsPaid()
 → LicenseService.issueLicense(...)
+→ commit
 ```
 
-Billing does not embed Paddle transaction IDs into the license domain.
+Webhook reservation uses PostgreSQL:
+
+```sql
+INSERT INTO processed_webhook_events (...)
+ON CONFLICT (event_id) DO NOTHING
+```
+
+Therefore:
+
+```text
+inserted = 1 → this transaction owns the event
+inserted = 0 → event was already reserved/processed; return
+```
+
+The reservation, payment update and license issuance share the same transaction. If completion fails, the reservation rolls back as well, allowing a later retry.
+
+`processed_webhook_events.event_id` is the final database uniqueness guarantee.
 
 ## Local webhook testing
 
-Use Cloudflare Quick Tunnel during sandbox development:
+Paddle cannot call localhost directly. Use a Cloudflare Quick Tunnel:
 
 ```powershell
 cloudflared tunnel --url https://localhost:8443
 ```
 
-Paddle destination:
+Configure the generated Paddle Sandbox destination as:
 
 ```text
-https://<temporary>.trycloudflare.com/api/billing/paddle/webhook
+https://<temporary-host>.trycloudflare.com/api/billing/paddle/webhook
 ```
 
-Current destination configuration:
+Current notification subscription:
 
 ```text
-Webhook
-Usage type: Both
-Event: transaction.completed
+transaction.completed
 ```
 
-Quick Tunnel URLs are temporary.
-
-## Current status
-
-Completed enough for v1:
+## Deferred
 
 ```text
-backend-driven checkout
-Paddle transaction creation
-checkout URL
-webhook endpoint
-signature verification
-transaction.completed parsing
-event-id idempotency
-Payment PAID
-verified payment → LicenseService.issueLicense(...)
-local sandbox tunnel testing
+subscriptions
+refund lifecycle beyond existing state enum
+multi-provider abstraction
+blind POST retries
+async HTTP rewrite
+provider reconciliation jobs
 ```
-
-Next work is backend cleanup/structure improvements, then extension/bootstrap integration.
