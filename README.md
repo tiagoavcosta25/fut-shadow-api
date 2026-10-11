@@ -53,6 +53,7 @@ Install:
 - Java 21
 - Docker
 - `mkcert` for trusted local HTTPS certificates
+- `cloudflared` for exposing the local Paddle webhook endpoint during sandbox development
 
 ## Start PostgreSQL
 
@@ -220,6 +221,94 @@ POST /api/billing/paddle/webhook
 ```
 
 This route does not use FUT Shadow user/admin JWT authentication. Paddle webhook signature verification is required.
+
+## Local Paddle webhooks with Cloudflare Tunnel
+
+Paddle cannot send webhooks directly to `localhost`. During local development, use a temporary Cloudflare Quick Tunnel to expose the local HTTPS server through a public `trycloudflare.com` URL. Quick Tunnels are for development/testing only and the generated URL stops working when the `cloudflared` process is stopped.
+
+### Install `cloudflared` on Windows
+
+Download `cloudflared.exe` from the official Cloudflare downloads page and place it in a fixed directory, for example:
+
+```text
+C:\Tools\cloudflared\cloudflared.exe
+```
+
+Add that directory to the current user's `PATH` from PowerShell:
+
+```bash
+[Environment]::SetEnvironmentVariable(
+    "Path",
+    [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Tools\cloudflared",
+    "User"
+)
+```
+
+Open a new terminal and verify the installation:
+
+```bash
+cloudflared --version
+```
+
+Official downloads:
+
+```text
+https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+```
+
+### Start a temporary webhook tunnel
+
+With FUT Shadow running locally on HTTPS port `8443`:
+
+```bash
+cloudflared tunnel --url https://localhost:8443
+```
+
+`cloudflared` prints a temporary public URL similar to:
+
+```text
+https://random-words.trycloudflare.com
+```
+
+Configure the Paddle Sandbox notification destination with:
+
+```text
+https://random-words.trycloudflare.com/api/billing/paddle/webhook
+```
+
+The request path is forwarded as-is:
+
+```text
+Paddle
+  -> https://random-words.trycloudflare.com/api/billing/paddle/webhook
+  -> Cloudflare Tunnel
+  -> https://localhost:8443/api/billing/paddle/webhook
+  -> BillingWebhookController
+```
+
+If `cloudflared` cannot trust the local HTTPS certificate, fix the local CA trust first. As a temporary development-only fallback:
+
+```bash
+cloudflared tunnel --url https://localhost:8443 --no-tls-verify
+```
+
+Do not use `--no-tls-verify` for production tunnels.
+
+When creating the Paddle notification destination, copy its webhook secret into:
+
+```text
+PADDLE_WEBHOOK_SECRET
+```
+
+The webhook route should be public to FUT Shadow JWT authentication:
+
+```java
+.requestMatchers("/api/billing/paddle/webhook").permitAll()
+```
+
+The request must still be authenticated by verifying Paddle's `Paddle-Signature` against the raw request body before processing the event.
+
+Because Quick Tunnel URLs are temporary, update the Paddle Sandbox destination whenever a new `trycloudflare.com` URL is generated.
 
 ## Paddle sandbox test card
 
