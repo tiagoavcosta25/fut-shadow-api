@@ -1,10 +1,10 @@
 package com.futshadow.api.bootstrap;
 
 import com.futshadow.api.bootstrap.dto.BootstrapResponse;
-import com.futshadow.api.license.License;
-import com.futshadow.api.license.LicenseService;
-import com.futshadow.api.license.dto.LicenseLookupResponse;
-import com.futshadow.api.license_template.LicenseTemplate;
+import com.futshadow.api.licensing.license.License;
+import com.futshadow.api.licensing.license.LicenseService;
+import com.futshadow.api.licensing.license.dto.LicenseLookupResponse;
+import com.futshadow.api.licensing.template.LicenseTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;

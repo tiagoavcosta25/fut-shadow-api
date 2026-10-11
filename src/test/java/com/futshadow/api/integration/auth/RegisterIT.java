@@ -1,7 +1,7 @@
 package com.futshadow.api.integration.auth;
 
-import com.futshadow.api.user.User;
-import com.futshadow.api.user.UserRepository;
+import com.futshadow.api.identity.user.User;
+import com.futshadow.api.identity.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

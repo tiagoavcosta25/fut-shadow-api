@@ -1,19 +1,16 @@
 package com.futshadow.api.unit.auth;
 
-import com.futshadow.api.auth.AuthService;
-import com.futshadow.api.auth.dto.LoginRequest;
-import com.futshadow.api.auth.dto.RegisterRequest;
-import com.futshadow.api.auth.exception.EmailAlreadyExistsException;
-import com.futshadow.api.auth.exception.InvalidCredentialsException;
+import com.futshadow.api.identity.auth.AuthService;
+import com.futshadow.api.identity.auth.dto.LoginRequest;
+import com.futshadow.api.identity.auth.dto.RegisterRequest;
+import com.futshadow.api.identity.auth.exception.EmailAlreadyExistsException;
 import com.futshadow.api.security.jwt.JwtService;
-import com.futshadow.api.user.User;
-import com.futshadow.api.user.UserRepository;
+import com.futshadow.api.identity.user.User;
+import com.futshadow.api.identity.user.UserRepository;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.password.PasswordEncoder;
-
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;

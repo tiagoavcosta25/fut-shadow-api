@@ -1,6 +1,5 @@
 package com.futshadow.api.security.jwt;
 
-import com.futshadow.api.user.UserRole;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 
@@ -16,7 +15,7 @@ public class JwtUtils {
         return fromString(requireNonNull(accessToken.getSubject()));
     }
 
-    public UserRole getUserRole(final Jwt accessToken) {
-        return UserRole.valueOf(requireNonNull(accessToken.getClaim("role")));
+    public String getUserRole(final Jwt accessToken) {
+        return requireNonNull(accessToken.getClaim("role"));
     }
 }

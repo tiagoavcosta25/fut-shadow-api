@@ -1,10 +1,10 @@
 package com.futshadow.api.unit.auth;
 
-import com.futshadow.api.auth.AuthController;
-import com.futshadow.api.auth.AuthService;
-import com.futshadow.api.auth.dto.RegisterRequest;
-import com.futshadow.api.auth.dto.RegisterResponse;
-import com.futshadow.api.user.User;
+import com.futshadow.api.identity.auth.AuthController;
+import com.futshadow.api.identity.auth.AuthService;
+import com.futshadow.api.identity.auth.dto.RegisterRequest;
+import com.futshadow.api.identity.auth.dto.RegisterResponse;
+import com.futshadow.api.identity.user.User;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;

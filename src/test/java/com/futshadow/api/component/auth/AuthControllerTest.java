@@ -1,14 +1,12 @@
 package com.futshadow.api.component.auth;
 
-import com.futshadow.api.auth.AuthController;
-import com.futshadow.api.auth.AuthService;
-import com.futshadow.api.auth.dto.LoginRequest;
-import com.futshadow.api.auth.dto.RegisterRequest;
-import com.futshadow.api.auth.exception.EmailAlreadyExistsException;
-import com.futshadow.api.auth.exception.InvalidCredentialsException;
-import com.futshadow.api.common.web.WebConfiguration;
-import com.futshadow.api.security.SecurityConfiguration;
-import com.futshadow.api.user.User;
+import com.futshadow.api.identity.auth.AuthController;
+import com.futshadow.api.identity.auth.AuthService;
+import com.futshadow.api.identity.auth.dto.RegisterRequest;
+import com.futshadow.api.identity.auth.exception.EmailAlreadyExistsException;
+import com.futshadow.api.shared.web.WebConfiguration;
+import com.futshadow.api.app.SecurityConfiguration;
+import com.futshadow.api.identity.user.User;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

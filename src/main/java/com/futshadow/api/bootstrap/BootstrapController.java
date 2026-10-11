@@ -1,7 +1,7 @@
 package com.futshadow.api.bootstrap;
 
 import com.futshadow.api.bootstrap.dto.BootstrapResponse;
-import com.futshadow.api.common.web.ApiController;
+import com.futshadow.api.shared.web.ApiController;
 import com.futshadow.api.security.jwt.JwtUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
