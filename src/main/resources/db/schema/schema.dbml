@@ -116,6 +116,11 @@ enum payment_status {
     REFUNDED
 }
 
+table processed_webhook_events {
+    event_id varchar(64) [primary_key]
+    processed_at timestamptz [not null]
+}
+
 Ref user_user_metadata: user_metadata.user_uid - users.uid [delete: cascade]
 
 Ref license_template_user: license_templates.created_by > users.uid [delete: restrict]

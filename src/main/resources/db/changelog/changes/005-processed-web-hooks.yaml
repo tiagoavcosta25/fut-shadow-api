@@ -1,0 +1,24 @@
+## Liquibase
+## https://docs.liquibase.com/oss/user-guide-4-33/yaml-changelog-example
+
+databaseChangeLog:
+  - changeSet:
+      id: create-processed-webhook-events
+      author: tiagoavcosta25@gmail.com
+      changes:
+        - createTable:
+            tableName: processed_webhook_events
+            columns:
+              - column:
+                  name: event_id
+                  type: varchar(64)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_processed_webhook_events
+                    nullable: false
+
+              - column:
+                  name: processed_at
+                  type: timestamptz
+                  constraints:
+                    nullable: false
