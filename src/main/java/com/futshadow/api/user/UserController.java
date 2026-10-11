@@ -25,10 +25,11 @@ public class UserController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal final Jwt jwt) {
-        final UUID uid = jwtUtils.getUserUid(jwt);
+    public ResponseEntity<MeResponse> me(@AuthenticationPrincipal final Jwt accessToken) {
+        final UUID uid = jwtUtils.getUserUid(accessToken);
+        final UserRole role = jwtUtils.getUserRole(accessToken);
         final User user = userService.findByUid(uid);
-        final MeResponse response = new MeResponse(user.getUid(), user.getEmail(), user.getRole());
+        final MeResponse response = new MeResponse(user.getUid(), user.getEmail(), role);
 
         return ResponseEntity.ok(response);
     }

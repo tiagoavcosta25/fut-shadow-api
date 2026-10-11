@@ -9,6 +9,6 @@ public class LicenseAlreadyClaimedException extends CodedException {
     private static final HttpStatus HTTP_STATUS = HttpStatus.CONFLICT;
 
     public LicenseAlreadyClaimedException() {
-        super(CODE, HTTP_STATUS, "License already claimed");
+        super(CODE, HTTP_STATUS, "Specific license already claimed for the user");
     }
 }

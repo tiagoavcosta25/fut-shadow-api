@@ -12,6 +12,6 @@ public record ManualIssueLicenseRequest(
 
         @NotBlank
         @Size(max = 55)
-        String licenseTemplateCode
+        String licenseCode
 ) {
 }

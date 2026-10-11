@@ -9,6 +9,8 @@ import com.futshadow.api.user_license_claim.UserLicenseClaimService;
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -48,4 +50,7 @@ public class LicenseService {
         return licenseRepository.save(license);
     }
 
+    public Optional<License> findActiveLicense(final UUID userUid) {
+        return licenseRepository.findActiveLicense(userUid, Instant.now());
+    }
 }

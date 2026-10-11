@@ -38,7 +38,7 @@ public class CheckoutController {
         final Checkout checkout = billingService.createCheckout(userUid, request.billingProduct());
 
         final CreateCheckoutResponse response =
-                new CreateCheckoutResponse(checkout.paymentUid(), checkout.checkoutUrl());
+                new CreateCheckoutResponse(checkout.paymentUid(), checkout.url());
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)

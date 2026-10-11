@@ -36,4 +36,10 @@ public class PaymentService {
 
         payment.assignExternalTransactionId(transactionId);
     }
+
+    public Payment findByUid(final UUID paymentUid) {
+        return paymentRepository
+                .findById(paymentUid)
+                .orElseThrow(ResourceNotFoundException::new);
+    }
 }

@@ -35,8 +35,9 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(ERROR).permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/api/billing/paddle/webhook").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
-                        .requestMatchers("/pay.htm").permitAll()
+                        .requestMatchers("/pay.html").permitAll()
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 ->

@@ -35,7 +35,7 @@ public class PaddleHttpClientConfiguration extends HttpClientFactory {
                 .requestFactory(new HttpComponentsClientHttpRequestFactory(httpClient))
                 .defaultHeader(
                         HttpHeaders.AUTHORIZATION,
-                        "Bearer" + properties.apiKey()
+                        "Bearer " + properties.apiKey()
                 )
                 .defaultHeader(
                         "Paddle-Version",

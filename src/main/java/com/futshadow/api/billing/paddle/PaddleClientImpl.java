@@ -48,7 +48,7 @@ public class PaddleClientImpl implements PaddleClient {
 
         final TransactionData transaction = response.data();
 
-        if (transaction.id() == null || transaction.checkout() == null || transaction.checkout().checkoutUrl() == null) {
+        if (transaction.id() == null || transaction.checkout() == null || transaction.checkout().url() == null) {
             throw new IllegalStateException(
                     "Paddle returned an invalid transaction response"
             );
@@ -56,7 +56,7 @@ public class PaddleClientImpl implements PaddleClient {
 
         return new CreatedTransaction(
                 transaction.id(),
-                transaction.checkout().checkoutUrl()
+                transaction.checkout().url()
         );
     }
 }

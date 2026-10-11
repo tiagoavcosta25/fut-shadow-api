@@ -10,6 +10,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
+import java.util.Optional;
+import java.util.UUID;
+
 @ApiController
 public class LicenseController {
 
@@ -24,7 +27,7 @@ public class LicenseController {
     public ResponseEntity<ManualIssueLicenseResponse> issueLicense(
             @Valid @RequestBody final ManualIssueLicenseRequest request
     ) {
-        final License license = licenseService.issueLicense(request.userUid(), request.licenseTemplateCode());
+        final License license = licenseService.issueLicense(request.userUid(), request.licenseCode());
         final ManualIssueLicenseResponse response =
                 new ManualIssueLicenseResponse(
                         license.getUid(),
